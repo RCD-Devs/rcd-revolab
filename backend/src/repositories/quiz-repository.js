@@ -17,7 +17,7 @@ export function findLessonQuiz(lessonId) {
           module: {
             select: {
               course: {
-                select: { id: true, instructorId: true, enrollmentRequirement: true },
+                select: { id: true, instructorId: true, enrollmentRequirement: true, status: true },
               },
             },
           },
@@ -53,7 +53,7 @@ export async function hasPassedAttempt(userId, quizId) {
 export function findAttemptsForQuiz(quizId, userIds) {
   return prisma.quizAttempt.findMany({
     where: { quizId, userId: { in: userIds } },
-    orderBy: { attemptedAt: 'desc' },
-    select: { userId: true, score: true, passed: true, attemptedAt: true },
+    orderBy: { createdAt: 'desc' },
+    select: { userId: true, score: true, passed: true, createdAt: true },
   });
 }

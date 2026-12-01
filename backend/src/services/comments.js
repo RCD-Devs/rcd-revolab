@@ -28,8 +28,9 @@ export async function addCourseComment(courseSlug, userId, role, body) {
   const course = await commentRepository.findCourseForComments(courseSlug);
   if (!course) return null;
 
-  const trimmed = body?.trim();
+  const trimmed = typeof body === 'string' ? body.trim() : '';
   if (!trimmed) return { error: 'EMPTY' };
+  if (trimmed.length > 2000) return { error: 'TOO_LONG' };
 
   const isAdmin = role === 'ADMIN';
   const isOwnerInstructor = role === 'INSTRUCTOR' && course.instructorId === userId;

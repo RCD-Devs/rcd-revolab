@@ -96,6 +96,7 @@ export function findCourseForExamBySlug(slug) {
       autoCertificate: true,
       instructorId: true,
       enrollmentRequirement: true,
+      status: true,
       instructor: { select: { nombre: true } },
     },
   });

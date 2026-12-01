@@ -10,7 +10,7 @@
   "scripts": {
     "preinstall": "npx only-allow pnpm",
     "dev": "next dev",
-    "prebuild": "pnpm --filter @revolab/backend run migrate:deploy && pnpm run optimize:assets",
+    "prebuild": "node scripts/migrate-on-build.mjs && pnpm run optimize:assets",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",

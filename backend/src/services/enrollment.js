@@ -1,6 +1,7 @@
 import * as lessonRepository from '../repositories/lesson-repository.js';
 import * as profileRepository from '../repositories/profile-repository.js';
 import * as quizRepository from '../repositories/quiz-repository.js';
+import { issueCertificate } from './certificates.js';
 
 const SPECIALIST_RANK_KEY = 'especialista';
 
@@ -12,7 +13,17 @@ const SPECIALIST_RANK_KEY = 'especialista';
 export async function ensureCourseAccess({ userId, role, course }) {
   const isAdmin = role === 'ADMIN';
   const isOwnerInstructor = role === 'INSTRUCTOR' && course.instructorId === userId;
-  if (isAdmin || isOwnerInstructor) return { allowed: true };
+  if (isAdmin || isOwnerInstructor) return { allowed: true, privileged: true };
+
+  // Borradores (y cualquier estado no publicado) solo los ve su dueño o un
+  // admin. Antes cualquiera con el slug entraba y quedaba inscrito.
+  if (course.status !== 'PUBLISHED') {
+    return {
+      allowed: false,
+      reason: 'NOT_PUBLISHED',
+      message: 'Este curso no está disponible.',
+    };
+  }
 
   if (course.enrollmentRequirement === 'RANK_SPECIALIST') {
     const [profile, requiredRank] = await Promise.all([
@@ -45,11 +56,26 @@ export async function dropEnrollment(userId, courseSlug) {
   return { dropped: result.count > 0 };
 }
 
+export async function hasCompletedAllLessons(userId, courseId) {
+  const [total, completed] = await Promise.all([
+    lessonRepository.countCourseLessons(courseId),
+    lessonRepository.countCompletedLessonsForUser(userId, courseId),
+  ]);
+  return total > 0 && completed >= total;
+}
+
 // Recalcula el progreso de un usuario en un curso a partir de sus
 // LessonProgress reales, y actualiza (o crea) el Enrollment. Si el curso
 // tiene examen final, completar todas las lecciones no basta para pasar
 // a COMPLETED: hace falta ademas haber aprobado ese examen.
-export async function recalculateEnrollmentProgress(userId, courseId) {
+//
+// Unico punto donde se emite el certificado (spec §6): al quedar el curso
+// COMPLETED, venga de la ultima leccion o del examen. Antes solo se emitia
+// al aprobar el examen, asi que cursos sin examen nunca certificaban y el
+// examen certificaba aunque faltaran lecciones.
+// `course` necesita: id, slug, title, autoCertificate, instructor.nombre.
+export async function recalculateEnrollmentProgress(userId, course) {
+  const courseId = course.id;
   const [total, completed, finalExamId] = await Promise.all([
     lessonRepository.countCourseLessons(courseId),
     lessonRepository.countCompletedLessonsForUser(userId, courseId),
@@ -64,9 +90,14 @@ export async function recalculateEnrollmentProgress(userId, courseId) {
 
   const progressPercent = total === 0 ? 0 : Math.round((completed / total) * 100);
 
-  return lessonRepository.upsertEnrollment(userId, courseId, {
+  const enrollment = await lessonRepository.upsertEnrollment(userId, courseId, {
     progressPercent,
     status: isCompleted ? 'COMPLETED' : 'IN_PROGRESS',
     ...(isCompleted ? { completedAt: new Date() } : {}),
   });
+
+  const certificate =
+    isCompleted && course.autoCertificate ? await issueCertificate({ userId, course }) : null;
+
+  return { ...enrollment, certificateId: certificate?.id ?? null };
 }

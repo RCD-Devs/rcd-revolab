@@ -21,6 +21,7 @@ export default function ProfileContent({
   const [inProgress, setInProgress] = useState(inProgressCourses);
 
   async function handleDropEnrollment(courseId) {
+    if (!window.confirm("¿Cancelar tu inscripción a este curso? Tu avance se conserva.")) return;
     const response = await fetch(`/api/courses/${courseId}/enrollment`, { method: "DELETE" });
     if (!response.ok) return;
     setInProgress((current) => current.filter((course) => course.id !== courseId));

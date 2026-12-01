@@ -689,6 +689,7 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
   const [categories, setCategories] = useState([]);
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [coverError, setCoverError] = useState("");
   const [basicError, setBasicError] = useState("");
@@ -739,11 +740,14 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
   // (son rutas distintas), y si eso ocurre a mitad de una subida (portada,
   // video, etc.) la actualizacion de estado se pierde porque apunta a una
   // instancia ya desmontada. Ver bug: la portada se subia pero no se veia.
+  // Devuelve true si guardo. Antes ignoraba la respuesta y mostraba
+  // "Guardado" aunque el servidor rechazara los cambios.
   async function handleSave() {
     setIsSaving(true);
+    setSaveError("");
     try {
       const currentId = await ensureCourseExists();
-      await fetch(`/api/instructor/courses/${currentId}`, {
+      const response = await fetch(`/api/instructor/courses/${currentId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -760,17 +764,30 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           autoCertificate: draft.autoCertificate,
         }),
       });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        setSaveError(data.error ?? "No se pudieron guardar los cambios.");
+        return false;
+      }
       setIsDirty(false);
       if (isNew) router.replace(`/instructor/cursos/${currentId}/editar`);
+      return true;
+    } catch {
+      setSaveError("No se pudieron guardar los cambios.");
+      return false;
     } finally {
       setIsSaving(false);
     }
   }
 
   async function handlePublish() {
-    await handleSave();
+    if (!(await handleSave())) return;
     const currentId = await ensureCourseExists();
-    await fetch(`/api/instructor/courses/${currentId}/publish`, { method: "POST" });
+    const response = await fetch(`/api/instructor/courses/${currentId}/publish`, { method: "POST" });
+    if (!response.ok) {
+      setSaveError("No se pudo publicar el curso.");
+      return;
+    }
     router.push("/instructor");
   }
 
@@ -847,10 +864,15 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
   }
 
   async function handleDeleteModule(moduleId) {
+    if (!window.confirm("¿Eliminar este módulo con todas sus lecciones, videos y materiales? No se puede deshacer.")) return;
     const currentId = await ensureCourseExists();
-    await fetch(`/api/instructor/courses/${currentId}/modules/${moduleId}`, {
+    const response = await fetch(`/api/instructor/courses/${currentId}/modules/${moduleId}`, {
       method: "DELETE",
     });
+    if (!response.ok) {
+      setSaveError("No se pudo eliminar el módulo.");
+      return;
+    }
     setDraft((current) => ({
       ...current,
       modules: current.modules.filter((moduleItem) => moduleItem.id !== moduleId),
@@ -858,7 +880,12 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
   }
 
   async function handleDeleteLesson(moduleId, lessonId) {
-    await fetch(`/api/instructor/lessons/${lessonId}`, { method: "DELETE" });
+    if (!window.confirm("¿Eliminar esta lección con su video y materiales? No se puede deshacer.")) return;
+    const response = await fetch(`/api/instructor/lessons/${lessonId}`, { method: "DELETE" });
+    if (!response.ok) {
+      setSaveError("No se pudo eliminar la lección.");
+      return;
+    }
     setDraft((current) => ({
       ...current,
       modules: current.modules.map((moduleItem) =>
@@ -962,7 +989,7 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           <div className={styles.subheaderCopy}>
             <h1 className={styles.subheaderTitle}>{displayTitle}</h1>
             <p className={styles.subheaderSubtitle}>
-              {isDirty ? "Cambios sin guardar" : "Guardado"}
+              {saveError || (isDirty ? "Cambios sin guardar" : "Guardado")}
             </p>
           </div>
         </Link>

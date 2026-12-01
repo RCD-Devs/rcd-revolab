@@ -124,13 +124,14 @@ export async function completeLesson(lessonId, userId, role) {
     completedAt: new Date(),
   });
 
-  const enrollment = await recalculateEnrollmentProgress(userId, lesson.module.course.id);
+  const enrollment = await recalculateEnrollmentProgress(userId, lesson.module.course);
 
   return {
     lessonId,
     completed: true,
     courseProgressPercent: enrollment.progressPercent,
     courseStatus: enrollment.status,
+    certificateId: enrollment.certificateId,
   };
 }
 

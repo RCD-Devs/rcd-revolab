@@ -7,6 +7,17 @@ import { hashPassword } from '../src/auth/password.js';
 
 const prisma = new PrismaClient();
 
+// El seed crea usuarios con una contraseña conocida (esta en el repo). Solo
+// corre contra una BD local salvo que se pida explicitamente.
+const isLocalDatabase = /@(localhost|127.0.0.1)[:/]/.test(process.env.DATABASE_URL ?? '');
+if (!isLocalDatabase && process.env.SEED_ALLOW_REMOTE !== '1') {
+  console.error(
+    'Seed bloqueado: DATABASE_URL no es local. Si de verdad quieres sembrar una BD remota ' +
+      '(ej. staging), corre con SEED_ALLOW_REMOTE=1.',
+  );
+  process.exit(1);
+}
+
 // Contraseña de desarrollo para los usuarios sembrados. Cambiar antes de
 // que personas reales usen estas cuentas.
 const SEED_PASSWORD = 'RevoLab2026!';
@@ -120,7 +131,7 @@ async function main() {
 
   const admin = await prisma.user.upsert({
     where: { email: 'admin@rompecabeza.cl' },
-    update: { passwordHash: seedPasswordHash },
+    update: {},
     create: {
       email: 'admin@rompecabeza.cl',
       passwordHash: seedPasswordHash,
@@ -132,7 +143,7 @@ async function main() {
 
   const instructor = await prisma.user.upsert({
     where: { email: 'ariel.jeria@rompecabeza.cl' },
-    update: { passwordHash: seedPasswordHash },
+    update: {},
     create: {
       email: 'ariel.jeria@rompecabeza.cl',
       passwordHash: seedPasswordHash,
@@ -188,11 +199,13 @@ async function main() {
           create: [
             {
               title: 'Módulo 1',
+              slug: 'modulo-1',
               order: 0,
               lessons: {
                 create: [
                   {
                     title: '¿Qué es el Growth Hacking?',
+                    slug: 'leccion-1',
                     type: 'VIDEO',
                     order: 0,
                     durationSeconds: 630,
@@ -215,6 +228,7 @@ async function main() {
                   },
                   {
                     title: 'El mindset del Growth Hacker',
+                    slug: 'leccion-2',
                     type: 'VIDEO',
                     order: 1,
                     durationSeconds: 630,
@@ -225,6 +239,7 @@ async function main() {
                   },
                   {
                     title: 'Métricas pirata (AARRR)',
+                    slug: 'leccion-3',
                     type: 'VIDEO',
                     order: 2,
                     durationSeconds: 630,
@@ -260,7 +275,7 @@ async function main() {
     categorias: categories.length,
     departamentos: departments.length,
     rangos: ranks.length,
-    passwordDev: SEED_PASSWORD,
+    passwordDev: `${SEED_PASSWORD} (solo usuarios recién creados)`,
   });
 }
 

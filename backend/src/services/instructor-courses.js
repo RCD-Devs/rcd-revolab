@@ -3,6 +3,7 @@ import * as lessonRepository from '../repositories/lesson-repository.js';
 import * as quizRepository from '../repositories/quiz-repository.js';
 import { getStorageProvider } from '../integrations/storage/storage-provider.js';
 import { slugify } from '../validations/slug.js';
+import { isText, isTextList, isForeignKeyError } from '../validations/fields.js';
 
 function mapCourseSummary(course) {
   return {
@@ -87,7 +88,7 @@ export async function getCourseStudents(slug, actorId, isAdmin = false) {
       finalExamId,
       enrollments.map((enrollment) => enrollment.userId),
     );
-    // attempts viene ordenado por attemptedAt desc: el primero que se ve
+    // attempts viene ordenado por createdAt desc: el primero que se ve
     // por userId es el mas reciente.
     for (const attempt of attempts) {
       if (!latestAttemptByUser.has(attempt.userId)) {
@@ -174,17 +175,48 @@ const EDITABLE_FIELDS = [
   'departmentId',
 ];
 
+const optionalLabel = (value) => value === null || isText(value, 100);
+const optionalId = (value) => value === null || value === '' || isText(value, 64);
+const COURSE_FIELD_CHECKS = {
+  title: (value) => isText(value, 200, { min: 1 }),
+  description: (value) => isText(value, 5000),
+  level: optionalLabel,
+  durationLabel: optionalLabel,
+  videoHoursLabel: optionalLabel,
+  visibility: (value) => ['PUBLIC', 'HIDDEN'].includes(value),
+  enrollmentRequirement: (value) => ['NONE', 'RANK_SPECIALIST'].includes(value),
+  autoCertificate: (value) => typeof value === 'boolean',
+  about: (value) => isTextList(value, 50, 2000),
+  learningOutcomes: (value) => isTextList(value, 50, 500),
+  tools: (value) =>
+    Array.isArray(value) &&
+    value.length <= 50 &&
+    value.every((tool) => tool && isText(tool.name, 100) && (tool.emoji == null || isText(tool.emoji, 16))),
+  categoryId: optionalId,
+  departmentId: optionalId,
+};
+
 export async function updateCourseBasics(slug, actorId, payload, isAdmin = false) {
   const course = await resolveCourse(slug, actorId, isAdmin);
   if (!course) return null;
 
   const data = {};
   for (const field of EDITABLE_FIELDS) {
-    if (payload[field] !== undefined) data[field] = payload[field];
+    if (payload?.[field] === undefined) continue;
+    if (!COURSE_FIELD_CHECKS[field](payload[field])) {
+      return { error: `Valor inválido para "${field}".` };
+    }
+    // "" en un select de categoria/area significa "sin asignar".
+    data[field] = payload[field] === '' ? null : payload[field];
   }
 
-  const updated = await instructorCourseRepository.updateCourse(course.id, data);
-  return { id: updated.slug, status: updated.status };
+  try {
+    const updated = await instructorCourseRepository.updateCourse(course.id, data);
+    return { id: updated.slug, status: updated.status };
+  } catch (error) {
+    if (isForeignKeyError(error)) return { error: 'La categoría o el área no existe.' };
+    throw error;
+  }
 }
 
 export async function publishCourse(slug, actorId, isAdmin = false) {
@@ -304,13 +336,13 @@ export async function removeModule(slug, moduleId, actorId, isAdmin = false) {
     moduleId,
     course.id,
   );
-  if (moduleWithAssets) {
-    const storage = getStorageProvider();
-    for (const lesson of moduleWithAssets.lessons) {
-      if (lesson.videoKey) await safeRemoveByUrl(storage, await storage.getPublicUrl(lesson.videoKey));
-      for (const material of lesson.materials) {
-        await safeRemoveByUrl(storage, material.fileUrl);
-      }
+  if (!moduleWithAssets) return null;
+
+  const storage = getStorageProvider();
+  for (const lesson of moduleWithAssets.lessons) {
+    if (lesson.videoKey) await safeRemoveByUrl(storage, await storage.getPublicUrl(lesson.videoKey));
+    for (const material of lesson.materials) {
+      await safeRemoveByUrl(storage, material.fileUrl);
     }
   }
 
@@ -348,7 +380,12 @@ export async function reorderModule(slug, moduleId, actorId, direction, isAdmin 
   return { moved: true };
 }
 
+const LESSON_TYPES = ['VIDEO', 'DOCUMENT', 'QUIZ', 'TOOLS'];
+
 export async function addLesson(slug, moduleId, actorId, { title, type }, isAdmin = false) {
+  if (type !== undefined && !LESSON_TYPES.includes(type)) return { error: 'Tipo de lección inválido.' };
+  if (title !== undefined && !isText(title, 200)) return { error: 'Título inválido.' };
+
   const course = await resolveCourse(slug, actorId, isAdmin);
   if (!course) return null;
 
@@ -395,13 +432,19 @@ function lessonVideoKey(lessonId) {
   return `lessons/${lessonId}/video-${Date.now()}`;
 }
 
-export async function createLessonVideoUploadUrl(lessonId, actorId, contentType, isAdmin = false) {
+export async function createLessonVideoUploadUrl(
+  lessonId,
+  actorId,
+  contentType,
+  size,
+  isAdmin = false,
+) {
   const lesson = await resolveLesson(lessonId, actorId, isAdmin);
   if (!lesson) return null;
 
   const storage = getStorageProvider();
   const key = lessonVideoKey(lessonId);
-  const uploadUrl = await storage.getUploadUrl(key, contentType);
+  const uploadUrl = await storage.getUploadUrl(key, contentType, { contentLength: size });
   return { key, uploadUrl };
 }
 
@@ -444,6 +487,14 @@ export async function updateLesson(
   { title, content, transcript },
   isAdmin = false,
 ) {
+  if (title !== undefined && !isText(title, 200, { min: 1 })) return { error: 'Título inválido.' };
+  if (content !== undefined && content !== null && !isText(content, 100000)) {
+    return { error: 'Contenido inválido.' };
+  }
+  if (transcript !== undefined && !isTextList(transcript, 500, 5000)) {
+    return { error: 'Transcripción inválida.' };
+  }
+
   const lesson = await resolveLesson(lessonId, actorId, isAdmin);
   if (!lesson) return null;
 

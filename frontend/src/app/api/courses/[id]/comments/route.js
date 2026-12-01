@@ -33,6 +33,10 @@ export async function POST(request, { params }) {
     return NextResponse.json({ error: "Escribe algo antes de comentar." }, { status: 400 });
   }
 
+  if (comment.error === "TOO_LONG") {
+    return NextResponse.json({ error: "El comentario no puede superar 2000 caracteres." }, { status: 400 });
+  }
+
   if (comment.error === "NOT_ENROLLED") {
     return NextResponse.json(
       { error: "Debes estar inscrito en el curso para comentar." },

@@ -1,12 +1,13 @@
 import Image from "next/image";
+import Link from "next/link";
 import styles from "./continue-card.module.css";
 
-export default function ContinueCard({ title, module, progress, image }) {
+export default function ContinueCard({ title, module, progress, image, href }) {
   return (
     <article className={styles.card}>
       <div className={styles.thumbnailWrap}>
         <Image
-          src={image}
+          src={image || "/images/home/course-continue.webp"}
           alt=""
           width={128}
           height={96}
@@ -32,7 +33,7 @@ export default function ContinueCard({ title, module, progress, image }) {
           />
         </div>
 
-        <button type="button" className={styles.continueButton}>
+        <Link href={href} className={styles.continueButton}>
           Continuar
           <Image
             src="/icons/arrow-right-primary.svg"
@@ -40,7 +41,7 @@ export default function ContinueCard({ title, module, progress, image }) {
             width={16}
             height={16}
           />
-        </button>
+        </Link>
       </div>
     </article>
   );

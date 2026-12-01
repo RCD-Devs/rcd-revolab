@@ -15,9 +15,13 @@ export default function CoursesPageContent() {
   const [categories, setCategories] = useState([]);
   const [courses, setCourses] = useState([]);
 
-  useEffect(() => {
+  // Si cambia ?categoria= en la URL, el filtro activo se sincroniza durante
+  // el render (patron de React para "ajustar estado cuando cambia una prop").
+  const [syncedParam, setSyncedParam] = useState(categoriaParam);
+  if (categoriaParam !== syncedParam) {
+    setSyncedParam(categoriaParam);
     setActiveFilter(categoriaParam ?? "todos");
-  }, [categoriaParam]);
+  }
 
   useEffect(() => {
     fetch("/api/categories")

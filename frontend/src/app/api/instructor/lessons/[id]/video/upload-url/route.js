@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/require-role";
 import { createLessonVideoUploadUrl } from "@revolab/backend/services/instructor-courses";
-import { MAX_LESSON_VIDEO_BYTES } from "@revolab/backend/constants/lesson-video";
+import { checkUpload } from "@revolab/backend/validations/upload";
 
 export async function POST(request, { params }) {
   const { session, response } = await requireRole("INSTRUCTOR", "ADMIN");
@@ -16,17 +16,13 @@ export async function POST(request, { params }) {
     return NextResponse.json({ error: "Falta 'contentType' o 'size'" }, { status: 400 });
   }
 
-  if (size > MAX_LESSON_VIDEO_BYTES) {
-    return NextResponse.json(
-      {
-        error: `El video supera el máximo permitido de ${Math.round(MAX_LESSON_VIDEO_BYTES / (1024 * 1024))} MB.`,
-      },
-      { status: 413 },
-    );
+  const invalid = checkUpload("video", { type: contentType, size });
+  if (invalid) {
+    return NextResponse.json({ error: invalid.error }, { status: invalid.status });
   }
 
   const isAdmin = session.user.role === "ADMIN";
-  const result = await createLessonVideoUploadUrl(id, session.user.id, contentType, isAdmin);
+  const result = await createLessonVideoUploadUrl(id, session.user.id, contentType, size, isAdmin);
 
   if (!result) {
     return NextResponse.json({ error: "Lección no encontrada" }, { status: 404 });

@@ -10,6 +10,32 @@ import { authConfig } from "./auth.config";
 
 export const { handlers, signIn, signOut, auth } = NextAuth({
   ...authConfig,
+  callbacks: {
+    ...authConfig.callbacks,
+    // El JWT solo identifica a la persona: rol y estado se leen de la BD en
+    // cada auth() (Route Handlers y Server Components). Asi desactivar a
+    // alguien o cambiarle el rol aplica de inmediato, no cuando expire el
+    // token (spec §9: sesion valida -> usuario activo -> rol). Devolver null
+    // invalida la sesion y Auth.js limpia la cookie.
+    // ponytail: 1 query por auth(); cachear por request si pesa.
+    async jwt({ token, user }) {
+      if (user) {
+        token.id = user.id;
+        token.role = user.role;
+        return token;
+      }
+      if (!token.id) return null;
+
+      const current = await prisma.user.findUnique({
+        where: { id: token.id },
+        select: { role: true, isActive: true },
+      });
+      if (!current?.isActive) return null;
+
+      token.role = current.role;
+      return token;
+    },
+  },
   providers: [
     Credentials({
       credentials: {

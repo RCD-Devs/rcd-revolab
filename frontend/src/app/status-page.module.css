@@ -1,0 +1,33 @@
+/* Compartido por not-found.js y (site)/error.js. */
+.page {
+  min-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.title {
+  margin: 0;
+  font-size: 28px;
+}
+
+.text {
+  margin: 0;
+  max-width: 420px;
+  opacity: 0.8;
+}
+
+.action {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 8px;
+  background: var(--color-primary);
+  color: var(--color-secondary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

@@ -1,8 +1,17 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import * as certificateRepository from '../repositories/certificate-repository.js';
-import { getStorageProvider } from '../integrations/storage/storage-provider.js';
 
-async function renderCertificatePdf({ recipientName, courseTitle, instructorName, issuedAt }) {
+// Helvetica estandar de pdf-lib solo codifica WinAnsi: un emoji u otro
+// caracter fuera de Latin-1 en el nombre o el titulo lanzaba excepcion, y
+// como el PDF ahora se genera en cada descarga, eso seria un 500 permanente.
+function pdfSafe(text) {
+  return String(text ?? '').replace(/[^ -~ -ÿ]/g, '').trim();
+}
+
+async function renderCertificatePdf({ recipientName: rawName, courseTitle: rawTitle, instructorName: rawInstructor, issuedAt }) {
+  const recipientName = pdfSafe(rawName);
+  const courseTitle = pdfSafe(rawTitle);
+  const instructorName = pdfSafe(rawInstructor);
   const pdf = await PDFDocument.create();
   const page = pdf.addPage([842, 595]); // A4 landscape
   const fontBold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -58,35 +67,39 @@ function buildLinkedinMessage(courseTitle) {
   return `¡Feliz de anunciar que he completado "${courseTitle}" en REVO Lab! 🚀 Siempre buscando expandir mis conocimientos. #Marketing #REVO #Elearning`;
 }
 
-// Genera (o retorna si ya existe) el certificado de un usuario para un curso.
+// Emite (o retorna si ya existe) el certificado de un usuario para un curso.
+// Solo crea el registro: el PDF se genera al descargarlo (getCertificatePdf).
+// Antes se subia al bucket publico con una key predecible
+// (certificates/{slug}-{userId}.pdf), saltandose la URL firmada.
 export async function issueCertificate({ userId, course }) {
   const existing = await certificateRepository.findCertificate(userId, course.id);
   if (existing) return existing;
 
-  const user = await certificateRepository.findUserForCertificate(userId);
-  const issuedAtLabel = new Intl.DateTimeFormat('es-CL', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date());
-
-  const pdfBytes = await renderCertificatePdf({
-    recipientName: user.nombre,
-    courseTitle: course.title,
-    instructorName: course.instructor?.nombre ?? 'RevoLab',
-    issuedAt: issuedAtLabel,
-  });
-
-  const pdfKey = `certificates/${course.slug}-${userId}.pdf`;
-  const storage = getStorageProvider();
-  await storage.upload(pdfKey, Buffer.from(pdfBytes), 'application/pdf');
-
   return certificateRepository.createCertificate({
     userId,
     courseId: course.id,
-    pdfKey,
     linkedinMessage: buildLinkedinMessage(course.title),
   });
+}
+
+// PDF del certificado, solo para su dueño. null si no existe o no es suyo.
+export async function getCertificatePdf(certificateId, userId) {
+  const certificate = await certificateRepository.findCertificateById(certificateId);
+  if (!certificate || certificate.userId !== userId) return null;
+
+  const bytes = await renderCertificatePdf({
+    recipientName: certificate.user.nombre,
+    courseTitle: certificate.course.title,
+    instructorName: certificate.course.instructor?.nombre ?? 'RevoLab',
+    issuedAt: new Intl.DateTimeFormat('es-CL', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'America/Santiago',
+    }).format(certificate.issuedAt),
+  });
+
+  return { bytes, fileName: `certificado-${certificate.course.slug}.pdf` };
 }
 
 function toPublicCertificate(certificate) {
@@ -96,7 +109,6 @@ function toPublicCertificate(certificate) {
     recipientName: certificate.user.nombre,
     linkedinMessage: certificate.linkedinMessage,
     issuedAt: certificate.issuedAt,
-    pdfKey: certificate.pdfKey,
   };
 }
 

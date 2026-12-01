@@ -220,6 +220,7 @@ export default function InstructorLessonEditorModal({ lesson, onClose, onLessonU
   }
 
   async function handleMaterialDelete(materialId) {
+    if (!window.confirm("¿Eliminar este archivo?")) return;
     const response = await fetch(`/api/instructor/lessons/${lesson.id}/materials/${materialId}`, {
       method: "DELETE",
     });

@@ -70,10 +70,12 @@ export default function CourseExamPanel({
 
       {variant === "failure" && (
         <div className={styles.failureActions}>
-          <a href={pdfUrl} className={styles.ctaPdf} download>
-            <Image src="/icons/download-white.svg" alt="" width={16} height={16} />
-            {pdfLabel}
-          </a>
+          {pdfUrl && (
+            <a href={pdfUrl} className={styles.ctaPdf} download>
+              <Image src="/icons/download-white.svg" alt="" width={16} height={16} />
+              {pdfLabel}
+            </a>
+          )}
           <button type="button" className={styles.ctaFailureMain} onClick={onRetry}>
             {failureReviewLabel}
           </button>

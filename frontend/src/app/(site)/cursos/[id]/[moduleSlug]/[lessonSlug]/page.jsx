@@ -1,3 +1,4 @@
+import AccessDenied from "@/components/access-denied";
 import { cache } from "react";
 import { notFound } from "next/navigation";
 import CourseLessonPage from "@/components/courses/course-lesson-page";
@@ -48,11 +49,7 @@ export default async function CourseLessonRoute({ params }) {
   }
 
   if (lessonData.accessDenied) {
-    return (
-      <div style={{ padding: "64px 24px", textAlign: "center" }}>
-        <p>{lessonData.message}</p>
-      </div>
-    );
+    return <AccessDenied message={lessonData.message} href={`/cursos/${id}`} />;
   }
 
   return <CourseLessonPage lessonData={lessonData} />;

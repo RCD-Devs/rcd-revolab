@@ -78,10 +78,6 @@ export default function AdminPageContent() {
     loadCourses();
   }, []);
 
-  useEffect(() => {
-    setShowAllMobileUsers(false);
-  }, [searchQuery]);
-
   const filteredUsers = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return users;
@@ -103,13 +99,19 @@ export default function AdminPageContent() {
       ]
     : [];
 
+  // La confirmacion es el boton "Guardar" de AdminRoleCell. Antes se
+  // actualizaba la UI sin mirar si el servidor acepto el cambio.
   async function handleRoleChange(userId, role) {
-    setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, role } : u)));
-    await fetch(`/api/admin/users/${userId}`, {
+    const response = await fetch(`/api/admin/users/${userId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ role }),
     });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      alert(data.error ?? "No se pudo cambiar el rol");
+    }
+    loadUsers();
   }
 
   async function handleDepartmentChange(userId, departmentId) {
@@ -122,6 +124,7 @@ export default function AdminPageContent() {
   }
 
   async function handleToggleActive(user) {
+    if (user.isActive && !window.confirm(`¿Enviar a ${user.name} a la papelera? Perderá el acceso de inmediato.`)) return;
     const response = await fetch(`/api/admin/users/${user.id}/status`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -136,6 +139,7 @@ export default function AdminPageContent() {
   }
 
   async function handleResetPassword(user) {
+    if (!window.confirm(`¿Generar una contraseña temporal nueva para ${user.name}? La actual dejará de funcionar.`)) return;
     const response = await fetch(`/api/admin/users/${user.id}/reset-password`, {
       method: "POST",
     });
@@ -148,6 +152,7 @@ export default function AdminPageContent() {
   }
 
   async function handleDeleteUser(user) {
+    if (!window.confirm(`¿Eliminar permanentemente a ${user.name}? No se puede deshacer.`)) return;
     const response = await fetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -159,11 +164,13 @@ export default function AdminPageContent() {
 
   async function handleTogglePublish(course) {
     const action = course.status === "PUBLISHED" ? "unpublish" : "publish";
+    if (action === "unpublish" && !window.confirm(`¿Despublicar "${course.title}"? Dejará de estar disponible para los alumnos.`)) return;
     await fetch(`/api/instructor/courses/${course.id}/${action}`, { method: "POST" });
     loadCourses();
   }
 
   async function handleDeleteCourse(course) {
+    if (!window.confirm(`¿Eliminar "${course.title}"? No se puede deshacer.`)) return;
     const response = await fetch(`/api/instructor/courses/${course.id}`, { method: "DELETE" });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
@@ -212,7 +219,10 @@ export default function AdminPageContent() {
                 <input
                   type="search"
                   value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setShowAllMobileUsers(false);
+                  }}
                   placeholder={adminPageMeta.searchPlaceholder}
                   className={styles.searchInput}
                 />
@@ -259,7 +269,7 @@ export default function AdminPageContent() {
                     <td>
                       <select
                         className={styles.tableSelect}
-                        defaultValue={user.departmentId ?? ""}
+                        value={user.departmentId ?? ""}
                         onChange={(event) => handleDepartmentChange(user.id, event.target.value)}
                       >
                         <option value="">Sin área</option>

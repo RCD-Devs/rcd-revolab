@@ -33,11 +33,12 @@ enum EnrollmentRequirement {
   RANK_SPECIALIST
 }
 
+/// VIDEO: video (+ texto opcional). TEXT: solo texto. QUIZ: la leccion es un
+/// quiz y se completa al aprobarlo. Los descargables van como materiales.
 enum LessonType {
   VIDEO
-  DOCUMENT
+  TEXT
   QUIZ
-  TOOLS
 }
 
 enum QuizKind {
@@ -116,7 +117,6 @@ model Course {
   status                CourseStatus          @default(DRAFT)
   visibility            CourseVisibility      @default(PUBLIC)
   enrollmentRequirement EnrollmentRequirement @default(NONE)
-  autoCertificate       Boolean               @default(false)
   categoryId            String?
   category              Category?             @relation(fields: [categoryId], references: [id])
   departmentId          String?
@@ -237,7 +237,6 @@ model Enrollment {
   courseId        String
   course          Course           @relation(fields: [courseId], references: [id])
   status          EnrollmentStatus @default(IN_PROGRESS)
-  progressPercent Int              @default(0)
   enrolledAt      DateTime         @default(now())
   completedAt     DateTime?
 

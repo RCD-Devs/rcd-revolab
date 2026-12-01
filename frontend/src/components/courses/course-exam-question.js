@@ -8,10 +8,13 @@ export default function CourseExamQuestion({
   questionIndex,
   totalQuestions,
   onAnswer,
+  disabled = false,
 }) {
   const [selectedId, setSelectedId] = useState(null);
 
+  // disabled evita el doble envio mientras se corrige la ultima respuesta.
   const handleSelect = (option) => {
+    if (disabled) return;
     setSelectedId(option.id);
     onAnswer(option);
   };

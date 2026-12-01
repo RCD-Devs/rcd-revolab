@@ -14,10 +14,20 @@ export function findLessonQuiz(lessonId) {
       ...withQuestionsAndOptions,
       lesson: {
         select: {
+          id: true,
+          type: true,
           module: {
             select: {
               course: {
-                select: { id: true, instructorId: true, enrollmentRequirement: true, status: true },
+                select: {
+                  id: true,
+                  slug: true,
+                  title: true,
+                  instructorId: true,
+                  enrollmentRequirement: true,
+                  status: true,
+                  instructor: { select: { nombre: true } },
+                },
               },
             },
           },
@@ -56,4 +66,53 @@ export function findAttemptsForQuiz(quizId, userIds) {
     orderBy: { createdAt: 'desc' },
     select: { userId: true, score: true, passed: true, createdAt: true },
   });
+}
+
+// --- Autoria (instructor/admin) ---
+
+// where: { lessonId } (quiz de leccion) o { courseId } (examen final).
+export function findQuizForEdit(where) {
+  return prisma.quiz.findUnique({ where, include: withQuestionsAndOptions });
+}
+
+// Reemplaza el quiz completo (metadatos + preguntas + opciones). Los intentos
+// previos se conservan: guardan puntaje y aprobado, no dependen de las
+// preguntas actuales.
+export function saveQuiz({ where, kind, title, description, passThreshold, questions }) {
+  return prisma.$transaction(
+    async (tx) => {
+      const quiz = await tx.quiz.upsert({
+        where,
+        update: { title, description, passThreshold },
+        create: { ...where, kind, title, description, passThreshold },
+      });
+      await tx.question.deleteMany({ where: { quizId: quiz.id } });
+      for (const [index, question] of questions.entries()) {
+        await tx.question.create({
+          data: {
+            quizId: quiz.id,
+            text: question.text,
+            order: index,
+            options: {
+              create: question.options.map((option, optionIndex) => ({
+                label: option.label,
+                isCorrect: option.isCorrect,
+                order: optionIndex,
+              })),
+            },
+          },
+        });
+      }
+      return quiz;
+    },
+    { timeout: 20000 },
+  );
+}
+
+export function countAttempts(quizId) {
+  return prisma.quizAttempt.count({ where: { quizId } });
+}
+
+export function deleteQuiz(quizId) {
+  return prisma.quiz.delete({ where: { id: quizId } });
 }

@@ -4,6 +4,7 @@ import * as quizRepository from '../repositories/quiz-repository.js';
 import { getStorageProvider } from '../integrations/storage/storage-provider.js';
 import { slugify } from '../validations/slug.js';
 import { isText, isTextList, isForeignKeyError } from '../validations/fields.js';
+import { toPercent } from './enrollment.js';
 
 function mapCourseSummary(course) {
   return {
@@ -50,7 +51,6 @@ export async function getCourseForEdit(slug, actorId, isAdmin = false) {
     coverImageUrl: course.coverImageUrl,
     visibility: course.visibility,
     enrollmentRequirement: course.enrollmentRequirement,
-    autoCertificate: course.autoCertificate,
     departmentId: course.departmentId,
     department: course.department?.label ?? null,
     categoryId: course.categoryId,
@@ -59,6 +59,7 @@ export async function getCourseForEdit(slug, actorId, isAdmin = false) {
     about: course.about ?? [],
     learningOutcomes: course.learningOutcomes ?? [],
     tools: course.tools ?? [],
+    finalExam: mapQuizSummary(course.finalExam),
     modules: await Promise.all(
       course.modules.map(async (moduleItem) => ({
         id: moduleItem.id,
@@ -77,10 +78,15 @@ export async function getCourseStudents(slug, actorId, isAdmin = false) {
   const course = await resolveCourse(slug, actorId, isAdmin);
   if (!course) return null;
 
-  const [enrollments, finalExamId] = await Promise.all([
+  const [enrollments, finalExamId, totalLessons] = await Promise.all([
     instructorCourseRepository.findEnrollmentsForCourse(course.id),
     lessonRepository.findCourseFinalExamId(course.id),
+    lessonRepository.countCourseLessons(course.id),
   ]);
+  const completedByUser = await lessonRepository.findCompletedCountsByUser(
+    course.id,
+    enrollments.map((enrollment) => enrollment.userId),
+  );
 
   const latestAttemptByUser = new Map();
   if (finalExamId && enrollments.length > 0) {
@@ -107,7 +113,10 @@ export async function getCourseStudents(slug, actorId, isAdmin = false) {
         name: enrollment.user.nombre,
         email: enrollment.user.email,
         status: enrollment.status,
-        progressPercent: enrollment.progressPercent,
+        progressPercent: toPercent({
+          total: totalLessons,
+          completed: completedByUser.get(enrollment.userId) ?? 0,
+        }),
         enrolledAt: enrollment.enrolledAt,
         completedAt: enrollment.completedAt,
         examResult: attempt ? { score: attempt.score, passed: attempt.passed } : null,
@@ -116,11 +125,18 @@ export async function getCourseStudents(slug, actorId, isAdmin = false) {
   };
 }
 
+function mapQuizSummary(quiz) {
+  return quiz
+    ? { title: quiz.title, passThreshold: quiz.passThreshold, questionCount: quiz._count.questions }
+    : null;
+}
+
 async function mapLessonForEdit(lesson) {
   return {
     id: lesson.id,
     title: lesson.title,
     type: lesson.type,
+    quiz: mapQuizSummary(lesson.quiz),
     content: lesson.content,
     transcript: lesson.transcript ?? [],
     videoUrl: lesson.videoKey ? await getStorageProvider().getPublicUrl(lesson.videoKey) : null,
@@ -167,7 +183,6 @@ const EDITABLE_FIELDS = [
   'videoHoursLabel',
   'visibility',
   'enrollmentRequirement',
-  'autoCertificate',
   'about',
   'learningOutcomes',
   'tools',
@@ -185,7 +200,6 @@ const COURSE_FIELD_CHECKS = {
   videoHoursLabel: optionalLabel,
   visibility: (value) => ['PUBLIC', 'HIDDEN'].includes(value),
   enrollmentRequirement: (value) => ['NONE', 'RANK_SPECIALIST'].includes(value),
-  autoCertificate: (value) => typeof value === 'boolean',
   about: (value) => isTextList(value, 50, 2000),
   learningOutcomes: (value) => isTextList(value, 50, 500),
   tools: (value) =>
@@ -219,9 +233,45 @@ export async function updateCourseBasics(slug, actorId, payload, isAdmin = false
   }
 }
 
+// Lo minimo para que un alumno pueda completar el curso sin toparse con
+// lecciones vacias. Devuelve la lista de problemas (vacia = publicable).
+export function findPublishProblems(course) {
+  const problems = [];
+  if (!course.title?.trim()) problems.push('Falta el título del curso.');
+  if (!course.description?.trim()) problems.push('Falta la descripción del curso.');
+  if (!course.coverImageUrl) problems.push('Falta la portada del curso.');
+  if (!course.categoryId) problems.push('Falta la categoría del curso.');
+
+  const lessons = course.modules.flatMap((moduleItem) => moduleItem.lessons);
+  if (lessons.length === 0) problems.push('Agrega al menos una lección.');
+  for (const moduleItem of course.modules) {
+    if (moduleItem.lessons.length === 0) {
+      problems.push(`El módulo "${moduleItem.title}" no tiene lecciones.`);
+    }
+  }
+  for (const lesson of lessons) {
+    if (lesson.type === 'VIDEO' && !lesson.videoKey && !lesson.content?.trim()) {
+      problems.push(`La lección "${lesson.title}" no tiene video ni texto.`);
+    }
+    if (lesson.type === 'TEXT' && !lesson.content?.trim()) {
+      problems.push(`La lección "${lesson.title}" no tiene texto.`);
+    }
+    if (lesson.type === 'QUIZ' && !lesson.quiz?._count.questions) {
+      problems.push(`El quiz "${lesson.title}" no tiene preguntas.`);
+    }
+  }
+  if (course.finalExam && course.finalExam._count.questions === 0) {
+    problems.push('El examen final no tiene preguntas.');
+  }
+  return problems;
+}
+
 export async function publishCourse(slug, actorId, isAdmin = false) {
-  const course = await resolveCourse(slug, actorId, isAdmin);
+  const course = await resolveCourseDetail(slug, actorId, isAdmin);
   if (!course) return null;
+
+  const problems = findPublishProblems(course);
+  if (problems.length > 0) return { errors: problems };
 
   const updated = await instructorCourseRepository.publishCourse(course.id);
   return { id: updated.slug, status: updated.status, publishedAt: updated.publishedAt };
@@ -298,6 +348,15 @@ async function generateLessonSlug(moduleId, order) {
     suffix += 1;
   }
   return candidate;
+}
+
+export async function renameModule(slug, moduleId, actorId, title, isAdmin = false) {
+  if (!isText(title, 200, { min: 1 })) return { error: 'El nombre del módulo es obligatorio.' };
+  const course = await resolveCourse(slug, actorId, isAdmin);
+  if (!course) return null;
+
+  const result = await instructorCourseRepository.renameModule(moduleId, course.id, title.trim());
+  return result.count > 0 ? { id: moduleId, title: title.trim() } : null;
 }
 
 export async function addModule(slug, actorId, { title }, isAdmin = false) {
@@ -380,7 +439,7 @@ export async function reorderModule(slug, moduleId, actorId, direction, isAdmin 
   return { moved: true };
 }
 
-const LESSON_TYPES = ['VIDEO', 'DOCUMENT', 'QUIZ', 'TOOLS'];
+const LESSON_TYPES = ['VIDEO', 'TEXT', 'QUIZ'];
 
 export async function addLesson(slug, moduleId, actorId, { title, type }, isAdmin = false) {
   if (type !== undefined && !LESSON_TYPES.includes(type)) return { error: 'Tipo de lección inválido.' };
@@ -569,4 +628,114 @@ export async function deleteLessonMaterial(materialId, lessonId, actorId, isAdmi
 
   const result = await instructorCourseRepository.deleteLessonMaterial(materialId, lessonId);
   return { deleted: result.count > 0 };
+}
+
+// --- Autoria de quizzes de leccion y examen final ---
+
+const QUIZ_LIMITS = { questions: 100, minOptions: 2, maxOptions: 4 };
+
+// Valida el payload del editor. Una sola respuesta correcta por pregunta
+// (spec §2.9, MVP1: single choice).
+export function parseQuizPayload(payload) {
+  const { title, description, passThreshold, questions } = payload ?? {};
+  if (!isText(title, 200, { min: 1 })) return { error: 'El título del quiz es obligatorio.' };
+  if (description != null && !isText(description, 1000)) return { error: 'Descripción inválida.' };
+  if (!Number.isInteger(passThreshold) || passThreshold < 1 || passThreshold > 100) {
+    return { error: 'El puntaje para aprobar debe ser un número entre 1 y 100.' };
+  }
+  if (!Array.isArray(questions) || questions.length === 0 || questions.length > QUIZ_LIMITS.questions) {
+    return { error: `Agrega entre 1 y ${QUIZ_LIMITS.questions} preguntas.` };
+  }
+  for (const [index, question] of questions.entries()) {
+    const label = `Pregunta ${index + 1}`;
+    if (!isText(question?.text, 1000, { min: 1 })) return { error: `${label}: falta el enunciado.` };
+    const options = question.options;
+    if (
+      !Array.isArray(options) ||
+      options.length < QUIZ_LIMITS.minOptions ||
+      options.length > QUIZ_LIMITS.maxOptions
+    ) {
+      return { error: `${label}: debe tener entre 2 y 4 opciones.` };
+    }
+    if (!options.every((option) => isText(option?.label, 500, { min: 1 }))) {
+      return { error: `${label}: hay opciones vacías.` };
+    }
+    if (options.filter((option) => option.isCorrect === true).length !== 1) {
+      return { error: `${label}: marca exactamente una opción correcta.` };
+    }
+  }
+
+  return {
+    data: {
+      title: title.trim(),
+      description: description?.trim() || null,
+      passThreshold,
+      questions: questions.map((question) => ({
+        text: question.text.trim(),
+        options: question.options.map((option) => ({
+          label: option.label.trim(),
+          isCorrect: option.isCorrect === true,
+        })),
+      })),
+    },
+  };
+}
+
+function mapQuizForEdit(quiz) {
+  if (!quiz) return null;
+  return {
+    title: quiz.title,
+    description: quiz.description,
+    passThreshold: quiz.passThreshold,
+    questions: quiz.questions.map((question) => ({
+      text: question.text,
+      options: question.options.map((option) => ({ label: option.label, isCorrect: option.isCorrect })),
+    })),
+  };
+}
+
+export async function getLessonQuizForEdit(lessonId, actorId, isAdmin = false) {
+  const lesson = await resolveLesson(lessonId, actorId, isAdmin);
+  if (!lesson) return null;
+  return { quiz: mapQuizForEdit(await quizRepository.findQuizForEdit({ lessonId })) };
+}
+
+export async function saveLessonQuiz(lessonId, actorId, payload, isAdmin = false) {
+  const parsed = parseQuizPayload(payload);
+  if (parsed.error) return { error: parsed.error };
+  const lesson = await resolveLesson(lessonId, actorId, isAdmin);
+  if (!lesson) return null;
+
+  await quizRepository.saveQuiz({ where: { lessonId }, kind: 'LESSON_QUIZ', ...parsed.data });
+  return { quiz: mapQuizForEdit(await quizRepository.findQuizForEdit({ lessonId })) };
+}
+
+export async function getCourseExamForEdit(slug, actorId, isAdmin = false) {
+  const course = await resolveCourse(slug, actorId, isAdmin);
+  if (!course) return null;
+  return { exam: mapQuizForEdit(await quizRepository.findQuizForEdit({ courseId: course.id })) };
+}
+
+export async function saveCourseExam(slug, actorId, payload, isAdmin = false) {
+  const parsed = parseQuizPayload(payload);
+  if (parsed.error) return { error: parsed.error };
+  const course = await resolveCourse(slug, actorId, isAdmin);
+  if (!course) return null;
+
+  await quizRepository.saveQuiz({ where: { courseId: course.id }, kind: 'FINAL_EXAM', ...parsed.data });
+  return { exam: mapQuizForEdit(await quizRepository.findQuizForEdit({ courseId: course.id })) };
+}
+
+// Con intentos de alumnos no se borra: se perderia el historial con el que
+// se decidio quien completo el curso.
+export async function deleteCourseExam(slug, actorId, isAdmin = false) {
+  const course = await resolveCourse(slug, actorId, isAdmin);
+  if (!course) return null;
+  const exam = await quizRepository.findQuizForEdit({ courseId: course.id });
+  if (!exam) return { deleted: false };
+  if ((await quizRepository.countAttempts(exam.id)) > 0) {
+    return { error: 'Este examen ya tiene intentos de alumnos: puedes editarlo, pero no eliminarlo.' };
+  }
+  await quizRepository.deleteQuiz(exam.id);
+  return { deleted: true };
 }

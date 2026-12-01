@@ -57,7 +57,7 @@ export default async function Home() {
                   module="Continuar viendo"
                   progress={course.progress}
                   image={course.image}
-                  href={`/cursos/${course.id}`}
+                  href={`/cursos/${course.id}${course.nextLessonPath ? `/${course.nextLessonPath}` : ""}`}
                 />
               ))}
             </div>

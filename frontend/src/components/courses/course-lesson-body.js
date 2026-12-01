@@ -3,10 +3,11 @@
 import { useState } from "react";
 import styles from "./course-lesson-body.module.css";
 
-const TABS = ["Transcripción", "Recursos", "Comentarios"];
-
+// "Comentarios" por leccion llega con el Q&A de la Fase 2; mientras tanto la
+// pestaña no se muestra (antes decia "Los comentarios llegan pronto").
 export default function CourseLessonBody({ transcript, materials = [] }) {
-  const [activeTab, setActiveTab] = useState("Transcripción");
+  const TABS = [transcript.length > 0 && "Transcripción", "Recursos"].filter(Boolean);
+  const [activeTab, setActiveTab] = useState(TABS[0]);
 
   return (
     <div className={styles.body}>
@@ -54,11 +55,7 @@ export default function CourseLessonBody({ transcript, materials = [] }) {
             </ul>
           ) : (
             <p className={styles.placeholder}>Esta lección no tiene recursos descargables.</p>
-          ))}
-
-        {activeTab === "Comentarios" && (
-          <p className={styles.placeholder}>Los comentarios llegan pronto.</p>
-        )}
+          ))}
       </div>
     </div>
   );

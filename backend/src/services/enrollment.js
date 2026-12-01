@@ -1,103 +1,123 @@
 import * as lessonRepository from '../repositories/lesson-repository.js';
 import * as profileRepository from '../repositories/profile-repository.js';
 import * as quizRepository from '../repositories/quiz-repository.js';
+import * as courseRepository from '../repositories/course-repository.js';
 import { issueCertificate } from './certificates.js';
 
 const SPECIALIST_RANK_KEY = 'especialista';
 
-// Gate de acceso al contenido de un curso (lecciones, quizzes, examen).
-// Admin y el instructor dueño del curso siempre pasan. Para el resto, si
-// el curso exige rango Especialista o superior y el usuario no lo tiene,
-// se bloquea. Si pasa, se asegura su Enrollment (se crea en el primer
-// acceso real al contenido; si ya existe no se toca su progreso/estado).
-export async function ensureCourseAccess({ userId, role, course }) {
-  const isAdmin = role === 'ADMIN';
-  const isOwnerInstructor = role === 'INSTRUCTOR' && course.instructorId === userId;
-  if (isAdmin || isOwnerInstructor) return { allowed: true, privileged: true };
+export function toPercent({ total, completed }) {
+  return total === 0 ? 0 : Math.round((completed / total) * 100);
+}
 
-  // Borradores (y cualquier estado no publicado) solo los ve su dueño o un
-  // admin. Antes cualquiera con el slug entraba y quedaba inscrito.
+// Admin y el instructor dueño del curso: ven y prueban todo (vista previa),
+// esten o no inscritos y este o no publicado.
+export function isPrivileged({ userId, role, course }) {
+  return role === 'ADMIN' || (role === 'INSTRUCTOR' && course.instructorId === userId);
+}
+
+async function checkRankRequirement(userId, course) {
+  if (course.enrollmentRequirement !== 'RANK_SPECIALIST') return null;
+
+  const [profile, requiredRank] = await Promise.all([
+    profileRepository.findUserProfile(userId),
+    profileRepository.findRankByKey(SPECIALIST_RANK_KEY),
+  ]);
+  const userOrder = profile?.rank?.order ?? -1;
+  const requiredOrder = requiredRank?.order ?? 0;
+  if (userOrder >= requiredOrder) return null;
+
+  return {
+    allowed: false,
+    reason: 'RANK_REQUIRED',
+    message: `Este curso requiere el rango ${requiredRank?.title ?? 'Especialista de Misión'} o superior.`,
+  };
+}
+
+// Gate del contenido de un curso (lecciones, quizzes, examen). Para alumnos:
+// curso publicado + rango si se exige + inscripcion activa (no DROPPED).
+// Ya no inscribe solo al abrir una leccion: la inscripcion es explicita
+// (enrollInCourse) y "cancelar inscripcion" corta el acceso de verdad.
+// `course` necesita: id, instructorId, status, enrollmentRequirement.
+export async function ensureCourseAccess({ userId, role, course }) {
+  if (isPrivileged({ userId, role, course })) return { allowed: true, privileged: true };
+
   if (course.status !== 'PUBLISHED') {
+    return { allowed: false, reason: 'NOT_PUBLISHED', message: 'Este curso no está disponible.' };
+  }
+
+  const rankDenied = await checkRankRequirement(userId, course);
+  if (rankDenied) return rankDenied;
+
+  const enrollment = await lessonRepository.findEnrollment(userId, course.id);
+  if (!enrollment || enrollment.status === 'DROPPED') {
     return {
       allowed: false,
-      reason: 'NOT_PUBLISHED',
-      message: 'Este curso no está disponible.',
+      reason: 'NOT_ENROLLED',
+      message: 'Inscríbete en el curso para acceder a su contenido.',
     };
   }
-
-  if (course.enrollmentRequirement === 'RANK_SPECIALIST') {
-    const [profile, requiredRank] = await Promise.all([
-      profileRepository.findUserProfile(userId),
-      profileRepository.findRankByKey(SPECIALIST_RANK_KEY),
-    ]);
-    const userOrder = profile?.rank?.order ?? -1;
-    const requiredOrder = requiredRank?.order ?? 0;
-
-    if (userOrder < requiredOrder) {
-      return {
-        allowed: false,
-        reason: 'RANK_REQUIRED',
-        message: `Este curso requiere el rango ${requiredRank?.title ?? 'Especialista de Misión'} o superior.`,
-      };
-    }
-  }
-
-  await lessonRepository.ensureEnrollment(userId, course.id);
   return { allowed: true };
 }
 
-// "Cancelar inscripción": el usuario decide dejar de tomar el curso. No
-// borra el Enrollment ni el LessonProgress ya generado - solo cambia el
-// estado a DROPPED. Si vuelve a entrar a una leccion del curso mas
-// adelante, ensureEnrollment lo reactiva a IN_PROGRESS conservando ese
-// historial (ver comentario ahi).
+// Boton "Inscribirme". null si el curso no existe o no esta publicado (para
+// quien no es dueño/admin); { error } si no cumple el rango.
+export async function enrollInCourse(userId, role, courseSlug) {
+  const course = await courseRepository.findCourseForAccessBySlug(courseSlug);
+  if (!course) return null;
+  const privileged = isPrivileged({ userId, role, course });
+  if (!privileged && course.status !== 'PUBLISHED') return null;
+
+  if (!privileged) {
+    const rankDenied = await checkRankRequirement(userId, course);
+    if (rankDenied) return { error: rankDenied.message };
+  }
+
+  await lessonRepository.ensureEnrollment(userId, course.id);
+  return { enrolled: true };
+}
+
+// "Cancelar inscripción": no borra el Enrollment ni el LessonProgress ya
+// generado, solo lo deja DROPPED (y eso corta el acceso). Volver a
+// inscribirse lo reactiva conservando el historial.
 export async function dropEnrollment(userId, courseSlug) {
   const result = await lessonRepository.dropEnrollmentByCourseSlug(userId, courseSlug);
   return { dropped: result.count > 0 };
 }
 
 export async function hasCompletedAllLessons(userId, courseId) {
-  const [total, completed] = await Promise.all([
-    lessonRepository.countCourseLessons(courseId),
-    lessonRepository.countCompletedLessonsForUser(userId, courseId),
-  ]);
-  return total > 0 && completed >= total;
+  const progress = (await lessonRepository.findProgressByCourse(userId, [courseId])).get(courseId);
+  return progress.total > 0 && progress.completed >= progress.total;
 }
 
-// Recalcula el progreso de un usuario en un curso a partir de sus
-// LessonProgress reales, y actualiza (o crea) el Enrollment. Si el curso
-// tiene examen final, completar todas las lecciones no basta para pasar
-// a COMPLETED: hace falta ademas haber aprobado ese examen.
+// Recalcula el estado de la inscripcion a partir del progreso real. El curso
+// queda COMPLETED con el 100% de lecciones y, si tiene examen final, con el
+// examen aprobado (puntaje >= umbral del examen, 80% por defecto).
 //
-// Unico punto donde se emite el certificado (spec §6): al quedar el curso
-// COMPLETED, venga de la ultima leccion o del examen. Antes solo se emitia
-// al aprobar el examen, asi que cursos sin examen nunca certificaban y el
-// examen certificaba aunque faltaran lecciones.
-// `course` necesita: id, slug, title, autoCertificate, instructor.nombre.
+// Unico punto donde se emite el certificado (spec §6): siempre que el curso
+// queda COMPLETED, venga de la ultima leccion o del examen.
+// `course` necesita: id, slug, title, instructor.nombre.
 export async function recalculateEnrollmentProgress(userId, course) {
   const courseId = course.id;
-  const [total, completed, finalExamId] = await Promise.all([
-    lessonRepository.countCourseLessons(courseId),
-    lessonRepository.countCompletedLessonsForUser(userId, courseId),
+  const [progress, finalExamId] = await Promise.all([
+    lessonRepository.findProgressByCourse(userId, [courseId]).then((map) => map.get(courseId)),
     lessonRepository.findCourseFinalExamId(courseId),
   ]);
 
-  const allLessonsDone = total > 0 && completed >= total;
-  const examPassed = finalExamId
-    ? await quizRepository.hasPassedAttempt(userId, finalExamId)
-    : true;
+  const allLessonsDone = progress.total > 0 && progress.completed >= progress.total;
+  const examPassed = finalExamId ? await quizRepository.hasPassedAttempt(userId, finalExamId) : true;
   const isCompleted = allLessonsDone && examPassed;
 
-  const progressPercent = total === 0 ? 0 : Math.round((completed / total) * 100);
-
   const enrollment = await lessonRepository.upsertEnrollment(userId, courseId, {
-    progressPercent,
     status: isCompleted ? 'COMPLETED' : 'IN_PROGRESS',
     ...(isCompleted ? { completedAt: new Date() } : {}),
   });
 
-  const certificate =
-    isCompleted && course.autoCertificate ? await issueCertificate({ userId, course }) : null;
+  const certificate = isCompleted ? await issueCertificate({ userId, course }) : null;
 
-  return { ...enrollment, certificateId: certificate?.id ?? null };
+  return {
+    ...enrollment,
+    progressPercent: toPercent(progress),
+    certificateId: certificate?.id ?? null,
+  };
 }

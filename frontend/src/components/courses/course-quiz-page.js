@@ -30,6 +30,8 @@ export default function CourseQuizPage({ quizData }) {
   const [questionIndex, setQuestionIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [result, setResult] = useState(null);
 
   const lessonUrl = `/cursos/${course.id}/${lesson.path}`;
   const courseUrl = `/cursos/${course.id}`;
@@ -58,8 +60,19 @@ export default function CourseQuizPage({ quizData }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: nextAnswers }),
       });
-      const result = await response.json();
-      setPhase(result.passed ? "success" : "failure");
+      const data = await response.json().catch(() => ({}));
+      // Antes un error (403, 500) se mostraba como "No has aprobado".
+      if (!response.ok) {
+        setSubmitError(data.error ?? "No pudimos enviar tus respuestas. Intenta de nuevo.");
+        setPhase("intro");
+        return;
+      }
+      setSubmitError("");
+      setResult(data);
+      setPhase(data.passed ? "success" : "failure");
+    } catch {
+      setSubmitError("No pudimos enviar tus respuestas. Revisa tu conexión e intenta de nuevo.");
+      setPhase("intro");
     } finally {
       setIsSubmitting(false);
     }
@@ -91,11 +104,21 @@ export default function CourseQuizPage({ quizData }) {
           </button>
         )}
 
+        {phase === "question" && questionIndex > 0 && !isSubmitting && (
+          <button
+            type="button"
+            className={styles.backLink}
+            onClick={() => setQuestionIndex((current) => current - 1)}
+          >
+            ← Pregunta anterior
+          </button>
+        )}
+
         {phase === "intro" && (
           <CourseQuizPanel
             variant="intro"
             title={quiz.title}
-            description={quiz.description}
+            description={submitError || quiz.description || `${quiz.questions.length} preguntas · apruebas con ${quiz.passThreshold}%`}
             onStart={handleStart}
           />
         )}
@@ -115,9 +138,17 @@ export default function CourseQuizPage({ quizData }) {
           <CourseQuizPanel
             variant="success"
             title={COPY.success.title}
-            description={COPY.success.description}
-            continueUrl={continueUrl}
-            successCtaLabel={COPY.success.ctaLabel}
+            description={`${COPY.success.description} Puntaje: ${result?.score ?? 0}%.`}
+            continueUrl={
+              result?.certificateId ? `/cursos/${course.id}/examen/certificado` : continueUrl
+            }
+            successCtaLabel={
+              result?.certificateId
+                ? "¡Completaste el curso! Ver certificado"
+                : nextLesson
+                  ? COPY.success.ctaLabel
+                  : "Volver al curso"
+            }
           />
         )}
 
@@ -125,7 +156,7 @@ export default function CourseQuizPage({ quizData }) {
           <CourseQuizPanel
             variant="failure"
             title={COPY.failure.title}
-            description={COPY.failure.description}
+            description={`Obtuviste ${result?.score ?? 0}% y necesitas ${result?.passThreshold ?? quiz.passThreshold}%. ${COPY.failure.description}`}
             lessonUrl={lessonUrl}
             onRetry={handleRetry}
             failureReviewLabel={COPY.failure.reviewLabel}

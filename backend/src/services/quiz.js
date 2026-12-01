@@ -5,6 +5,7 @@ import {
   ensureCourseAccess,
   hasCompletedAllLessons,
 } from './enrollment.js';
+import { markLessonCompleted } from './lessons.js';
 
 // Misma lógica que calculateExamScore en frontend/src/data/course-exam-data.js,
 // movida a servidor para que sea la fuente de verdad (el cliente no debe
@@ -59,7 +60,15 @@ export async function submitLessonQuiz(lessonId, userId, answers, role) {
 
   await quizRepository.createQuizAttempt({ userId, quizId: quiz.id, answers, score, passed });
 
-  return { score, passed, passThreshold: quiz.passThreshold };
+  // Aprobar el quiz completa la leccion (y puede completar el curso).
+  const completion = passed ? await markLessonCompleted(quiz.lesson, userId) : null;
+
+  return {
+    score,
+    passed,
+    passThreshold: quiz.passThreshold,
+    certificateId: completion?.certificateId ?? null,
+  };
 }
 
 // El examen final se rinde recien con el 100% de lecciones completadas
@@ -80,7 +89,7 @@ async function ensureExamAccess({ userId, role, course }) {
 }
 
 export async function getCourseExam(courseSlug, userId, role) {
-  const course = await courseRepository.findCourseForExamBySlug(courseSlug);
+  const course = await courseRepository.findCourseForAccessBySlug(courseSlug);
   if (!course) return null;
 
   const access = await ensureExamAccess({ userId, role, course });
@@ -99,7 +108,7 @@ export async function getCourseExam(courseSlug, userId, role) {
 }
 
 export async function submitCourseExam(courseSlug, userId, answers, role) {
-  const course = await courseRepository.findCourseForExamBySlug(courseSlug);
+  const course = await courseRepository.findCourseForAccessBySlug(courseSlug);
   if (!course) return null;
 
   const access = await ensureExamAccess({ userId, role, course });

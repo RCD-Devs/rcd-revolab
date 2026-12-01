@@ -14,7 +14,6 @@ export function findLessonById(lessonId) {
               instructorId: true,
               enrollmentRequirement: true,
               status: true,
-              autoCertificate: true,
               instructor: { select: { nombre: true } },
             },
           },
@@ -73,15 +72,18 @@ export function upsertEnrollment(userId, courseId, data) {
   });
 }
 
-// Crea el Enrollment en el primer acceso al contenido del curso; si ya
-// existe no lo toca salvo que este DROPPED (el usuario lo habia cancelado
-// y volvio) - ahi lo reactiva a IN_PROGRESS sin tocar progressPercent ni
-// el historial de LessonProgress, que no se borran al cancelar. No usa
-// upsert con update vacio porque Prisma igual tira P2002 en ese caso.
+export function findEnrollment(userId, courseId) {
+  return prisma.enrollment.findUnique({ where: { userId_courseId: { userId, courseId } } });
+}
+
+// Inscribe (boton "Inscribirme"). Si ya existe no lo toca salvo que este
+// DROPPED (el usuario lo habia cancelado y volvio): ahi lo reactiva a
+// IN_PROGRESS conservando el historial de LessonProgress, que no se borra al
+// cancelar. No usa upsert con update vacio porque Prisma igual tira P2002.
 export async function ensureEnrollment(userId, courseId) {
   try {
     return await prisma.enrollment.create({
-      data: { userId, courseId, status: 'IN_PROGRESS', progressPercent: 0 },
+      data: { userId, courseId, status: 'IN_PROGRESS' },
     });
   } catch (error) {
     if (error.code === 'P2002') {
@@ -110,7 +112,14 @@ export function findCourseStructureBySlug(slug) {
           lessons: {
             orderBy: { order: 'asc' },
             include: {
-              quiz: { select: { id: true, title: true, description: true } },
+              quiz: {
+                select: {
+                  id: true,
+                  title: true,
+                  description: true,
+                  _count: { select: { questions: true } },
+                },
+              },
               materials: { orderBy: { createdAt: 'asc' } },
             },
           },
@@ -126,4 +135,37 @@ export function findLessonProgressForCourse(userId, courseId) {
     where: { userId, lesson: { module: { courseId } } },
     select: { lessonId: true, completed: true },
   });
+}
+
+// Lecciones totales y completadas por curso, para un usuario. El progreso no
+// se guarda (spec §6): se calcula con esto al leer.
+export async function findProgressByCourse(userId, courseIds) {
+  const [lessons, done] = await Promise.all([
+    prisma.lesson.findMany({
+      where: { module: { courseId: { in: courseIds } } },
+      select: { id: true, module: { select: { courseId: true } } },
+    }),
+    prisma.lessonProgress.findMany({
+      where: { userId, completed: true, lesson: { module: { courseId: { in: courseIds } } } },
+      select: { lessonId: true },
+    }),
+  ]);
+  const doneIds = new Set(done.map((row) => row.lessonId));
+  const byCourse = new Map(courseIds.map((id) => [id, { total: 0, completed: 0 }]));
+  for (const lesson of lessons) {
+    const entry = byCourse.get(lesson.module.courseId);
+    entry.total += 1;
+    if (doneIds.has(lesson.id)) entry.completed += 1;
+  }
+  return byCourse;
+}
+
+// Lecciones completadas por usuario en un curso (vista de estudiantes).
+export async function findCompletedCountsByUser(courseId, userIds) {
+  const rows = await prisma.lessonProgress.groupBy({
+    by: ['userId'],
+    where: { userId: { in: userIds }, completed: true, lesson: { module: { courseId } } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((row) => [row.userId, row._count._all]));
 }

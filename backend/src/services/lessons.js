@@ -1,6 +1,9 @@
 import * as lessonRepository from '../repositories/lesson-repository.js';
-import { recalculateEnrollmentProgress, ensureCourseAccess } from './enrollment.js';
+import { recalculateEnrollmentProgress, ensureCourseAccess, toPercent } from './enrollment.js';
 import { getStorageProvider } from '../integrations/storage/storage-provider.js';
+
+// Umbral de reproduccion para completar una leccion de video (spec §6).
+export const VIDEO_COMPLETION_RATIO = 0.8;
 
 function formatDuration(seconds) {
   if (!seconds && seconds !== 0) return '';
@@ -9,9 +12,9 @@ function formatDuration(seconds) {
   return `${minutes}:${String(secs).padStart(2, '0')}`;
 }
 
-// Arma todo lo que necesita la pagina de una leccion: la leccion actual,
-// el modulo (con progreso real por leccion para el sidebar), navegacion
-// anterior/siguiente y, si la leccion tiene quiz, sus metadatos.
+// Arma todo lo que necesita la pagina de una leccion: la leccion actual (con
+// su contenido segun el tipo), el temario completo con progreso real por
+// leccion, navegacion anterior/siguiente, y el examen final si existe.
 //
 // La URL publica identifica la leccion por (moduleSlug, lessonSlug), no por
 // su id interno — el id sigue existiendo y se usa para las llamadas a la
@@ -24,44 +27,49 @@ export async function getLessonPageData(courseSlug, moduleSlug, lessonSlug, user
   if (!access.allowed) return { accessDenied: true, message: access.message };
 
   const allLessons = course.modules.flatMap((moduleItem) =>
-    moduleItem.lessons.map((lesson) => ({ ...lesson, modulePath: moduleItem.slug })),
+    moduleItem.lessons.map((lesson) => ({ ...lesson, path: `${moduleItem.slug}/${lesson.slug}` })),
   );
-  const lessonIndex = allLessons.findIndex(
-    (item) => item.modulePath === moduleSlug && item.slug === lessonSlug,
-  );
+  const lessonIndex = allLessons.findIndex((item) => item.path === `${moduleSlug}/${lessonSlug}`);
   if (lessonIndex === -1) return null;
 
   const currentLesson = allLessons[lessonIndex];
   const currentModule = course.modules.find((moduleItem) => moduleItem.slug === moduleSlug);
 
   const progressRows = await lessonRepository.findLessonProgressForCourse(userId, course.id);
-  const progressMap = new Map(progressRows.map((row) => [row.lessonId, row.completed]));
+  const progressByLesson = new Map(progressRows.map((row) => [row.lessonId, row]));
+  const isDone = (lessonId) => progressByLesson.get(lessonId)?.completed ?? false;
 
-  const completedCount = allLessons.filter((item) => progressMap.get(item.id)).length;
-  const progressPercent =
-    allLessons.length === 0 ? 0 : Math.round((completedCount / allLessons.length) * 100);
-
-  const pathOf = (item) => `${item.modulePath ?? currentModule.slug}/${item.slug}`;
+  const completedCount = allLessons.filter((item) => isDone(item.id)).length;
+  const allLessonsDone = allLessons.length > 0 && completedCount === allLessons.length;
+  const currentProgress = progressByLesson.get(currentLesson.id);
 
   return {
     course: { id: course.slug, title: course.title, image: course.coverImageUrl },
-    module: {
-      title: currentModule.title,
-      lessons: currentModule.lessons.map((item) => ({
+    isPreview: Boolean(access.privileged),
+    modules: course.modules.map((moduleItem) => ({
+      id: moduleItem.id,
+      title: moduleItem.title,
+      lessons: moduleItem.lessons.map((item) => ({
         id: item.id,
         title: item.title,
-        path: `${currentModule.slug}/${item.slug}`,
+        type: item.type,
+        path: `${moduleItem.slug}/${item.slug}`,
         duration: formatDuration(item.durationSeconds),
-        completed: progressMap.get(item.id) ?? false,
+        completed: isDone(item.id),
       })),
-      exam: course.finalExam
-        ? { title: course.finalExam.title, locked: progressPercent < 100 }
-        : null,
-    },
+    })),
+    exam: course.finalExam
+      ? { title: course.finalExam.title, locked: !allLessonsDone && !access.privileged }
+      : null,
     lesson: {
       id: currentLesson.id,
       title: currentLesson.title,
-      path: pathOf(currentLesson),
+      type: currentLesson.type,
+      path: currentLesson.path,
+      content: currentLesson.content ?? '',
+      durationSeconds: currentLesson.durationSeconds,
+      completed: isDone(currentLesson.id),
+      lastPositionSeconds: currentProgress?.lastPositionSeconds ?? 0,
       videoUrl: currentLesson.videoKey
         ? await getStorageProvider().getPublicUrl(currentLesson.videoKey)
         : null,
@@ -71,14 +79,18 @@ export async function getLessonPageData(courseSlug, moduleSlug, lessonSlug, user
         fileUrl: material.fileUrl,
       })),
     },
-    previousLesson: lessonIndex > 0 ? { path: pathOf(allLessons[lessonIndex - 1]) } : null,
+    previousLesson: lessonIndex > 0 ? { path: allLessons[lessonIndex - 1].path } : null,
     nextLesson:
-      lessonIndex < allLessons.length - 1 ? { path: pathOf(allLessons[lessonIndex + 1]) } : null,
-    progress: progressPercent,
+      lessonIndex < allLessons.length - 1 ? { path: allLessons[lessonIndex + 1].path } : null,
+    progress: toPercent({ total: allLessons.length, completed: completedCount }),
     transcript: currentLesson.transcript ?? [],
     lessonLabel: `${currentModule.title} • ${currentLesson.title}`,
     quiz: currentLesson.quiz
-      ? { title: currentLesson.quiz.title, description: currentLesson.quiz.description }
+      ? {
+          title: currentLesson.quiz.title,
+          description: currentLesson.quiz.description,
+          questionCount: currentLesson.quiz._count.questions,
+        }
       : null,
   };
 }
@@ -98,9 +110,9 @@ export async function getLessonForUser(lessonId, userId, role) {
     type: lesson.type,
     order: lesson.order,
     durationSeconds: lesson.durationSeconds,
+    content: lesson.content ?? '',
     transcript: lesson.transcript ?? [],
     videoUrl: lesson.videoKey ? await getStorageProvider().getPublicUrl(lesson.videoKey) : null,
-    documentUrl: lesson.documentUrl,
     course: {
       id: lesson.module.course.slug,
       title: lesson.module.course.title,
@@ -112,6 +124,26 @@ export async function getLessonForUser(lessonId, userId, role) {
   };
 }
 
+// Marca completada y recalcula el curso (puede emitir el certificado).
+// Tambien lo usa el quiz de leccion al aprobarse.
+export async function markLessonCompleted(lesson, userId) {
+  await lessonRepository.upsertLessonProgress(userId, lesson.id, {
+    completed: true,
+    completedAt: new Date(),
+  });
+  const enrollment = await recalculateEnrollmentProgress(userId, lesson.module.course);
+  return {
+    lessonId: lesson.id,
+    completed: true,
+    courseProgressPercent: enrollment.progressPercent,
+    courseStatus: enrollment.status,
+    certificateId: enrollment.certificateId,
+  };
+}
+
+// Reglas por tipo (spec §6): TEXT se completa al abrirla; VIDEO al llegar al
+// 80% de la duracion (la posicion la reporta el reproductor); QUIZ solo
+// aprobando su quiz. Admin/dueño pueden marcar cualquiera (vista previa).
 export async function completeLesson(lessonId, userId, role) {
   const lesson = await lessonRepository.findLessonById(lessonId);
   if (!lesson) return null;
@@ -119,20 +151,23 @@ export async function completeLesson(lessonId, userId, role) {
   const access = await ensureCourseAccess({ userId, role, course: lesson.module.course });
   if (!access.allowed) return { accessDenied: true, message: access.message };
 
-  await lessonRepository.upsertLessonProgress(userId, lessonId, {
-    completed: true,
-    completedAt: new Date(),
-  });
+  if (!access.privileged) {
+    if (lesson.type === 'QUIZ') {
+      return { accessDenied: true, message: 'Esta lección se completa aprobando su quiz.' };
+    }
+    if (lesson.type === 'VIDEO' && lesson.videoKey && lesson.durationSeconds) {
+      const progress = await lessonRepository.findLessonProgress(userId, lessonId);
+      const watched = progress?.lastPositionSeconds ?? 0;
+      if (watched < lesson.durationSeconds * VIDEO_COMPLETION_RATIO) {
+        return {
+          accessDenied: true,
+          message: 'Mira al menos el 80% del video para completar la lección.',
+        };
+      }
+    }
+  }
 
-  const enrollment = await recalculateEnrollmentProgress(userId, lesson.module.course);
-
-  return {
-    lessonId,
-    completed: true,
-    courseProgressPercent: enrollment.progressPercent,
-    courseStatus: enrollment.status,
-    certificateId: enrollment.certificateId,
-  };
+  return markLessonCompleted(lesson, userId);
 }
 
 export async function updateLessonPosition(lessonId, userId, positionSeconds, role) {
@@ -142,8 +177,12 @@ export async function updateLessonPosition(lessonId, userId, positionSeconds, ro
   const access = await ensureCourseAccess({ userId, role, course: lesson.module.course });
   if (!access.allowed) return { accessDenied: true, message: access.message };
 
+  // No mas alla de la duracion real (si se conoce).
+  const capped = lesson.durationSeconds
+    ? Math.min(positionSeconds, lesson.durationSeconds)
+    : positionSeconds;
   const progress = await lessonRepository.upsertLessonProgress(userId, lessonId, {
-    lastPositionSeconds: positionSeconds,
+    lastPositionSeconds: Math.round(capped),
   });
 
   return { lessonId, lastPositionSeconds: progress.lastPositionSeconds };

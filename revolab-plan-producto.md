@@ -84,7 +84,7 @@ generación de preguntas con IA.
 
 ## 3. Plan por fases
 
-### Fase 0 — Seguridad e integridad ✅ implementada (rama `feature/fase-0-seguridad`, sin mergear)
+### Fase 0 — Seguridad e integridad ✅ implementada (rama `feature/fase-0-seguridad`, PR a `develop`)
 Que nada inseguro ni roto llegue a producción. Sin cambios de producto visibles,
 salvo mensajes y confirmaciones.
 
@@ -109,20 +109,34 @@ salvo mensajes y confirmaciones.
 - Tras el deploy: borrar los PDF viejos `certificates/*` del bucket público.
 - Las sesiones ya abiertas se revalidan desde la primera request tras el deploy (un usuario desactivado pierde acceso de inmediato); el límite de 12 h aplica a los inicios de sesión nuevos.
 
-### Fase 1 — Ciclo de aprendizaje completo (el "Udemy")
-- Regla de certificado única: 100 % de lecciones + examen final aprobado (umbral
-  configurable, 80 % por defecto) → certificado siempre, sin interruptor
-- **Autoría de quizzes de lección y examen final** en el editor (preguntas,
-  2–4 opciones, una correcta, umbral de aprobación)
-- Tipos de lección VIDEO / TEXTO / QUIZ reales: el alumno ve el texto; el quiz
-  es un ítem del temario y se completa al aprobarlo
-- Video en R2 con reproductor propio: tope 1 GB, reanudar donde quedó,
-  completar automáticamente al 80 %
-- Inscripción explícita ("Inscribirme"); DROPPED se respeta
-- Navegación: sidebar con todos los módulos, CTA al examen al terminar,
-  "Continuar" lleva a la próxima lección pendiente, examen con "Anterior"
-- Editor: renombrar módulos, vista previa como alumno, validaciones al publicar
-- Ficha del curso con datos reales (sin textos fijos) y menú móvil funcional
+### Fase 1 — Ciclo de aprendizaje completo (el "Udemy") ✅ implementada (rama `feature/fase-1-aprendizaje`, sobre Fase 0)
+- [x] Regla de certificado única: 100 % de lecciones + examen final aprobado (umbral
+      configurable por examen, 80 % por defecto) → certificado siempre. Se eliminó el
+      interruptor `autoCertificate`; la migración emite los certificados que faltaban a
+      quienes ya habían completado cursos con el interruptor apagado
+- [x] **Autoría de quizzes de lección y examen final** en el editor (preguntas, 2–4
+      opciones, una correcta, % para aprobar). Guardar reemplaza el quiz completo; un
+      examen con intentos de alumnos se puede editar pero no borrar
+- [x] Tipos de lección VIDEO / LECTURA / QUIZ (migración: DOCUMENT/TOOLS → TEXT). La
+      lectura muestra su texto y se completa al abrirla; el quiz es un ítem del temario
+      y se completa al aprobarlo; el video admite texto de apoyo
+- [x] Video en R2 con reproductor propio: tope 1 GB, retoma donde quedó, guarda la
+      posición y completa la lección solo al ver el 80 % (también validado en el backend)
+- [x] Inscripción explícita ("Inscribirme"); "Cancelar inscripción" corta el acceso y
+      volver a inscribirse conserva el avance
+- [x] Progreso calculado al leer (se eliminó `Enrollment.progressPercent`)
+- [x] Navegación: sidebar con todo el temario, "Siguiente" pasa a "Ir al examen final",
+      "Continuar" (home y ficha) lleva a la primera lección pendiente, quiz y examen con
+      "Pregunta anterior", sin doble envío y con errores visibles
+- [x] Editor: tipo al crear lección, renombrar módulos, vista previa del borrador (la
+      ficha y las lecciones son visibles para su dueño/admin), lista de lo que falta al
+      publicar, el modal de lección ya no se cierra con un click afuera
+- [x] Ficha con datos reales (nivel, nº de lecciones, transcripciones, examen,
+      certificado), sin pestaña "Quiz" falsa ni secciones vacías; menú móvil funcional
+- [x] `backend/test/fase1.test.js` (9 tests) + flujo completo verificado en vivo (19 casos)
+
+**Pendiente de la Fase 1:** revisar visualmente la página de lección en el navegador
+(las capturas automáticas fallaron por el navegador, no por la app).
 
 ### Fase 2 — Funcionalidades completas
 - Rutas de aprendizaje (secuencias de cursos) con su constructor

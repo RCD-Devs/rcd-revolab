@@ -60,40 +60,48 @@ export function findMostPopularCourses(limit) {
   });
 }
 
+// Sin filtro de estado ni visibilidad: el service decide quien puede verlo
+// (publicado para todos —oculto incluido, con el enlace—, borrador solo
+// para su dueño o un admin).
 export function findCourseDetailBySlug(slug) {
-  return prisma.course.findFirst({
-    where: { slug, ...PUBLISHED_PUBLIC },
+  return prisma.course.findUnique({
+    where: { slug },
     include: {
       category: true,
       department: true,
       instructor: { select: { id: true, nombre: true, avatarUrl: true } },
+      finalExam: { select: { id: true } },
       _count: { select: { enrollments: true } },
-      ...videoDurationSelect,
+      modules: {
+        select: { lessons: { select: { durationSeconds: true, transcript: true } } },
+      },
     },
   });
 }
 
-export async function findFirstLessonPath(courseId) {
-  const firstModule = await prisma.module.findFirst({
+// Lecciones del curso en orden de temario, con su path publico.
+export async function findLessonPaths(courseId) {
+  const modules = await prisma.module.findMany({
     where: { courseId },
     orderBy: { order: 'asc' },
     select: {
       slug: true,
-      lessons: { orderBy: { order: 'asc' }, take: 1, select: { slug: true } },
+      lessons: { orderBy: { order: 'asc' }, select: { id: true, slug: true } },
     },
   });
-  const firstLesson = firstModule?.lessons[0];
-  return firstLesson ? `${firstModule.slug}/${firstLesson.slug}` : null;
+  return modules.flatMap((moduleItem) =>
+    moduleItem.lessons.map((lesson) => ({ id: lesson.id, path: `${moduleItem.slug}/${lesson.slug}` })),
+  );
 }
 
-export function findCourseForExamBySlug(slug) {
-  return prisma.course.findFirst({
-    where: { slug, ...PUBLISHED_PUBLIC },
+// Lo minimo para decidir acceso (ensureCourseAccess) y emitir certificado.
+export function findCourseForAccessBySlug(slug) {
+  return prisma.course.findUnique({
+    where: { slug },
     select: {
       id: true,
       slug: true,
       title: true,
-      autoCertificate: true,
       instructorId: true,
       enrollmentRequirement: true,
       status: true,
@@ -103,10 +111,12 @@ export function findCourseForExamBySlug(slug) {
 }
 
 export function findCourseModulesBySlug(slug) {
-  return prisma.course.findFirst({
-    where: { slug, ...PUBLISHED_PUBLIC },
+  return prisma.course.findUnique({
+    where: { slug },
     select: {
       id: true,
+      status: true,
+      instructorId: true,
       modules: {
         orderBy: { order: 'asc' },
         select: {

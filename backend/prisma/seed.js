@@ -190,7 +190,6 @@ async function main() {
         status: 'PUBLISHED',
         visibility: 'PUBLIC',
         enrollmentRequirement: 'NONE',
-        autoCertificate: true,
         publishedAt: new Date(),
         categoryId: categoryRecords['growth-hacking'].id,
         departmentId: departmentRecords['experiencia-digital'].id,
@@ -218,7 +217,7 @@ async function main() {
                         kind: 'LESSON_QUIZ',
                         title: 'Quiz de Lección',
                         description:
-                          'Responde las preguntas generadas por IA sobre la última lección para asegurar tu aprendizaje y continuar.',
+                          'Responde estas preguntas sobre la lección para asegurar tu aprendizaje y continuar.',
                         passThreshold: 80,
                         questions: {
                           create: growthHackingQuestions.map(withOrder),

@@ -4,6 +4,13 @@ import { useState } from "react";
 import Image from "next/image";
 import styles from "./instructor-lesson-editor-modal.module.css";
 import { MAX_LESSON_VIDEO_BYTES } from "@revolab/backend/constants/lesson-video";
+import InstructorQuizEditor from "./instructor-quiz-editor";
+
+const TYPE_TITLES = {
+  VIDEO: "Editar lección de video",
+  TEXT: "Editar lectura",
+  QUIZ: "Editar quiz",
+};
 
 function formatFileSize(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -235,10 +242,12 @@ export default function InstructorLessonEditorModal({ lesson, onClose, onLessonU
     });
   }
 
-  const hasContent = Boolean(content.trim() || videoUrl);
+  const isQuiz = lesson.type === "QUIZ";
+  const hasContent =
+    isQuiz || Boolean(content.trim() || (lesson.type === "VIDEO" && videoUrl));
 
   return (
-    <div className={styles.overlay} role="presentation" onClick={onClose}>
+    <div className={styles.overlay} role="presentation">
       <div
         className={styles.modal}
         role="dialog"
@@ -247,12 +256,14 @@ export default function InstructorLessonEditorModal({ lesson, onClose, onLessonU
         onClick={(event) => event.stopPropagation()}
       >
         <h3 id="lesson-editor-title" className={styles.title}>
-          Editar lección
+          {TYPE_TITLES[lesson.type] ?? "Editar lección"}
         </h3>
 
         {!hasContent && (
           <p className={styles.hint}>
-            Agrega texto o video: una lección necesita al menos uno de los dos.
+            {lesson.type === "TEXT"
+              ? "Escribe el texto de la lectura."
+              : "Agrega el video (o al menos un texto) de la lección."}
           </p>
         )}
 
@@ -270,20 +281,22 @@ export default function InstructorLessonEditorModal({ lesson, onClose, onLessonU
             />
           </div>
 
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="lesson-content">
-              Texto de la lección
-            </label>
-            <textarea
-              id="lesson-content"
-              className={styles.textarea}
-              rows={6}
-              value={content}
-              onChange={(event) => setContent(event.target.value)}
-              placeholder="Escribe el contenido de la lección..."
-            />
-          </div>
+          {!isQuiz && (
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="lesson-content">
+                {lesson.type === "TEXT" ? "Texto de la lectura" : "Texto de apoyo (opcional)"}
+              </label>
+              <textarea
+                id="lesson-content"
+                className={styles.textarea}
+                rows={6}
+                value={content}
+                onChange={(event) => setContent(event.target.value)}
+                placeholder="Escribe el contenido de la lección..."
+              />
+            </div>
 
+          )}
           {error && <p className={styles.error}>{error}</p>}
 
           <div className={styles.actions}>
@@ -305,129 +318,143 @@ export default function InstructorLessonEditorModal({ lesson, onClose, onLessonU
           Cancelar sin guardar
         </button>
 
-        <div className={styles.field}>
-          <span className={styles.label}>Video de la lección</span>
-          {videoUrl && <video src={videoUrl} controls className={styles.videoPreview} />}
-          <label className={styles.uploadZone}>
-            <input
-              type="file"
-              accept="video/*"
-              className={styles.uploadInput}
-              disabled={isUploadingVideo}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) handleVideoUpload(file);
-                event.target.value = "";
-              }}
-            />
-            <Image src="/icons/instructor-upload.svg" alt="" width={28} height={28} />
-            <span className={styles.uploadTitle}>
-              {isUploadingVideo
-                ? `Subiendo... ${videoUploadProgress}%`
-                : videoUrl
-                  ? "Reemplazar video"
-                  : "Sube el video de la lección"}
-            </span>
-          </label>
-          {isUploadingVideo && (
-            <div
-              className={styles.progressTrack}
-              role="progressbar"
-              aria-valuenow={videoUploadProgress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div className={styles.progressFill} style={{ width: `${videoUploadProgress}%` }} />
+        {isQuiz && (
+          <InstructorQuizEditor
+            endpoint={`/api/instructor/lessons/${lesson.id}/quiz`}
+            defaultTitle={lesson.title}
+            onSaved={(quiz) => onLessonUpdated(lesson.id, { quiz })}
+          />
+        )}
+
+        {lesson.type === "VIDEO" && (
+          <>
+            <div className={styles.field}>
+              <span className={styles.label}>Video de la lección</span>
+              {videoUrl && <video src={videoUrl} controls className={styles.videoPreview} />}
+              <label className={styles.uploadZone}>
+                <input
+                  type="file"
+                  accept="video/*"
+                  className={styles.uploadInput}
+                  disabled={isUploadingVideo}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) handleVideoUpload(file);
+                    event.target.value = "";
+                  }}
+                />
+                <Image src="/icons/instructor-upload.svg" alt="" width={28} height={28} />
+                <span className={styles.uploadTitle}>
+                  {isUploadingVideo
+                    ? `Subiendo... ${videoUploadProgress}%`
+                    : videoUrl
+                      ? "Reemplazar video"
+                      : "Sube el video de la lección"}
+                </span>
+              </label>
+              {isUploadingVideo && (
+                <div
+                  className={styles.progressTrack}
+                  role="progressbar"
+                  aria-valuenow={videoUploadProgress}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div className={styles.progressFill} style={{ width: `${videoUploadProgress}%` }} />
+                </div>
+              )}
+              <span className={styles.uploadHint}>
+                Máximo {formatFileSize(MAX_LESSON_VIDEO_BYTES)} por video.
+              </span>
             </div>
-          )}
-          <span className={styles.uploadHint}>
-            Máximo {formatFileSize(MAX_LESSON_VIDEO_BYTES)} por video.
-          </span>
-        </div>
 
-        <div className={styles.field}>
-          <span className={styles.label}>Transcripción</span>
-          <span className={styles.uploadHint}>
-            Cada párrafo que agregues aparece en la pestaña Transcripción de la lección. Se guarda
-            junto con el texto, con el botón Guardar texto o Guardar lección.
-          </span>
-          {transcript.length > 0 && (
-            <ul className={styles.materialList}>
-              {transcript.map((paragraph, index) => (
-                <li key={index} className={styles.materialItem}>
-                  <span className={`${styles.materialLink} ${styles.transcriptParagraphText}`}>
-                    {paragraph}
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.materialDelete}
-                    onClick={() => removeTranscriptParagraph(index)}
-                    aria-label="Eliminar párrafo"
-                  >
-                    <Image src="/icons/instructor-trash.svg" alt="" width={16} height={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className={styles.addRow}>
-            <textarea
-              value={transcriptDraft}
-              onChange={(event) => setTranscriptDraft(event.target.value)}
-              placeholder="Escribe un párrafo de la transcripción..."
-              className={styles.textarea}
-              rows={2}
-            />
-            <button type="button" className={styles.addButton} onClick={addTranscriptParagraph}>
-              + Agregar
-            </button>
+            <div className={styles.field}>
+              <span className={styles.label}>Transcripción</span>
+              <span className={styles.uploadHint}>
+                Cada párrafo que agregues aparece en la pestaña Transcripción de la lección. Se guarda
+                junto con el texto, con el botón Guardar texto o Guardar lección.
+              </span>
+              {transcript.length > 0 && (
+                <ul className={styles.materialList}>
+                  {transcript.map((paragraph, index) => (
+                    <li key={index} className={styles.materialItem}>
+                      <span className={`${styles.materialLink} ${styles.transcriptParagraphText}`}>
+                        {paragraph}
+                      </span>
+                      <button
+                        type="button"
+                        className={styles.materialDelete}
+                        onClick={() => removeTranscriptParagraph(index)}
+                        aria-label="Eliminar párrafo"
+                      >
+                        <Image src="/icons/instructor-trash.svg" alt="" width={16} height={16} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className={styles.addRow}>
+                <textarea
+                  value={transcriptDraft}
+                  onChange={(event) => setTranscriptDraft(event.target.value)}
+                  placeholder="Escribe un párrafo de la transcripción..."
+                  className={styles.textarea}
+                  rows={2}
+                />
+                <button type="button" className={styles.addButton} onClick={addTranscriptParagraph}>
+                  + Agregar
+                </button>
+              </div>
+            </div>
+
+          </>
+        )}
+        {!isQuiz && (
+          <div className={styles.field}>
+            <span className={styles.label}>Material complementario</span>
+            {materials.length > 0 && (
+              <ul className={styles.materialList}>
+                {materials.map((material) => (
+                  <li key={material.id} className={styles.materialItem}>
+                    <a
+                      href={material.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={styles.materialLink}
+                    >
+                      {material.fileName}
+                    </a>
+                    <button
+                      type="button"
+                      className={styles.materialDelete}
+                      onClick={() => handleMaterialDelete(material.id)}
+                      aria-label={`Eliminar ${material.fileName}`}
+                    >
+                      <Image src="/icons/instructor-trash.svg" alt="" width={16} height={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label className={styles.uploadZone}>
+              <input
+                type="file"
+                multiple
+                className={styles.uploadInput}
+                disabled={isUploadingMaterial}
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  if (files.length > 0) handleMaterialUpload(files);
+                  event.target.value = "";
+                }}
+              />
+              <Image src="/icons/instructor-upload.svg" alt="" width={28} height={28} />
+              <span className={styles.uploadTitle}>
+                {isUploadingMaterial ? "Subiendo..." : "Sube archivos de apoyo (PDF, guías, etc.)"}
+              </span>
+            </label>
           </div>
-        </div>
-
-        <div className={styles.field}>
-          <span className={styles.label}>Material complementario</span>
-          {materials.length > 0 && (
-            <ul className={styles.materialList}>
-              {materials.map((material) => (
-                <li key={material.id} className={styles.materialItem}>
-                  <a
-                    href={material.fileUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={styles.materialLink}
-                  >
-                    {material.fileName}
-                  </a>
-                  <button
-                    type="button"
-                    className={styles.materialDelete}
-                    onClick={() => handleMaterialDelete(material.id)}
-                    aria-label={`Eliminar ${material.fileName}`}
-                  >
-                    <Image src="/icons/instructor-trash.svg" alt="" width={16} height={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <label className={styles.uploadZone}>
-            <input
-              type="file"
-              multiple
-              className={styles.uploadInput}
-              disabled={isUploadingMaterial}
-              onChange={(event) => {
-                const files = Array.from(event.target.files ?? []);
-                if (files.length > 0) handleMaterialUpload(files);
-                event.target.value = "";
-              }}
-            />
-            <Image src="/icons/instructor-upload.svg" alt="" width={28} height={28} />
-            <span className={styles.uploadTitle}>
-              {isUploadingMaterial ? "Subiendo..." : "Sube archivos de apoyo (PDF, guías, etc.)"}
-            </span>
-          </label>
-        </div>
+        )}
       </div>
     </div>
   );

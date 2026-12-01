@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import ProfileCourseCard from "./profile-course-card";
 import ProfileCertificateCard from "./profile-certificate-card";
 import ProfileRankPanel from "./profile-rank-panel";
@@ -17,7 +18,11 @@ export default function ProfileContent({
   rankBenefits,
 }) {
   const [activeMainTab, setActiveMainTab] = useState(mainTabs[0]);
-  const [activeCourseTab, setActiveCourseTab] = useState("En Proceso");
+  // /perfil?tab=certificados abre directo esa pestaña (menu movil).
+  const tabParam = useSearchParams().get("tab");
+  const [activeCourseTab, setActiveCourseTab] = useState(
+    tabParam === "certificados" ? "Certificados" : tabParam === "terminados" ? "Terminados" : "En Proceso",
+  );
   const [inProgress, setInProgress] = useState(inProgressCourses);
 
   async function handleDropEnrollment(courseId) {

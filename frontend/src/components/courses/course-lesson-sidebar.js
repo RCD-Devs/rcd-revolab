@@ -2,12 +2,9 @@ import Image from "next/image";
 import Link from "next/link";
 import styles from "./course-lesson-sidebar.module.css";
 
-export default function CourseLessonSidebar({
-  courseId,
-  module,
-  currentLessonId,
-  progress,
-}) {
+// Temario completo (todos los modulos, no solo el actual) con el avance real
+// por leccion, y el examen final al final si el curso lo tiene.
+export default function CourseLessonSidebar({ courseId, modules, exam, currentLessonId, progress }) {
   return (
     <aside className={styles.sidebar}>
       <div className={styles.progressSection}>
@@ -20,73 +17,74 @@ export default function CourseLessonSidebar({
         </div>
       </div>
 
-      <div className={styles.module}>
-        <h3 className={styles.moduleTitle}>{module.title}</h3>
+      {modules.map((moduleItem) => (
+        <div key={moduleItem.id} className={styles.module}>
+          <h3 className={styles.moduleTitle}>{moduleItem.title}</h3>
 
-        <ul className={styles.lessonList}>
-          {module.lessons.map((lesson) => {
-            const isActive = lesson.id === currentLessonId;
-            const isCompleted = lesson.completed ?? false;
+          <ul className={styles.lessonList}>
+            {moduleItem.lessons.map((lesson) => {
+              const isActive = lesson.id === currentLessonId;
+              return (
+                <li key={lesson.id}>
+                  <Link
+                    href={`/cursos/${courseId}/${lesson.path}`}
+                    className={`${styles.lessonItem} ${isActive ? styles.lessonItemActive : ""}`}
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <Image
+                      src={
+                        isActive || lesson.completed
+                          ? "/icons/lesson-active.svg"
+                          : "/icons/lesson-pending.svg"
+                      }
+                      alt={lesson.completed ? "Completada" : ""}
+                      width={20}
+                      height={20}
+                    />
+                    <div className={styles.lessonInfo}>
+                      <span className={styles.lessonTitle}>{lesson.title}</span>
+                      <span className={styles.lessonDuration}>
+                        {lesson.type === "QUIZ" ? "Quiz" : lesson.type === "TEXT" ? "Lectura" : lesson.duration}
+                      </span>
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))}
 
-            return (
-              <li key={lesson.id}>
-                <Link
-                  href={`/cursos/${courseId}/${lesson.path}`}
-                  className={`${styles.lessonItem} ${isActive ? styles.lessonItemActive : ""}`}
-                  aria-current={isActive ? "page" : undefined}
-                >
-                  <Image
-                    src={
-                      isActive || isCompleted
-                        ? "/icons/lesson-active.svg"
-                        : "/icons/lesson-pending.svg"
-                    }
-                    alt=""
-                    width={20}
-                    height={20}
-                  />
-                  <div className={styles.lessonInfo}>
-                    <span className={styles.lessonTitle}>{lesson.title}</span>
-                    <span className={styles.lessonDuration}>{lesson.duration}</span>
-                  </div>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-
-        {module.exam && (
-          module.exam.locked ? (
-            <div className={styles.exam}>
-              <span className={styles.examInfo}>
-                <Image src="/icons/exam-medal.svg" alt="" width={20} height={20} />
-                <span className={styles.examTitle}>{module.exam.title}</span>
-              </span>
-              <Image
-                src="/icons/course-lock.svg"
-                alt="Bloqueado"
-                width={16}
-                height={16}
-                className={styles.examLock}
-              />
-            </div>
-          ) : (
-            <Link href={`/cursos/${courseId}/examen`} className={styles.exam}>
-              <span className={styles.examInfo}>
-                <Image src="/icons/exam-medal.svg" alt="" width={20} height={20} />
-                <span className={styles.examTitle}>{module.exam.title}</span>
-              </span>
-              <Image
-                src="/icons/chevron-right.svg"
-                alt=""
-                width={16}
-                height={16}
-                className={styles.examChevron}
-              />
-            </Link>
-          )
-        )}
-      </div>
+      {exam &&
+        (exam.locked ? (
+          <div className={styles.exam} title="Completa todas las lecciones para rendirlo">
+            <span className={styles.examInfo}>
+              <Image src="/icons/exam-medal.svg" alt="" width={20} height={20} />
+              <span className={styles.examTitle}>{exam.title}</span>
+            </span>
+            <Image
+              src="/icons/course-lock.svg"
+              alt="Bloqueado"
+              width={16}
+              height={16}
+              className={styles.examLock}
+            />
+          </div>
+        ) : (
+          <Link href={`/cursos/${courseId}/examen`} className={styles.exam}>
+            <span className={styles.examInfo}>
+              <Image src="/icons/exam-medal.svg" alt="" width={20} height={20} />
+              <span className={styles.examTitle}>{exam.title}</span>
+            </span>
+            <Image
+              src="/icons/chevron-right.svg"
+              alt=""
+              width={16}
+              height={16}
+              className={styles.examChevron}
+            />
+          </Link>
+        ))}
     </aside>
   );
 }

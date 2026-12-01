@@ -1,7 +1,9 @@
 import Link from "next/link";
 import styles from "./course-lesson-nav.module.css";
 
-export default function CourseLessonNav({ courseId, previousLesson, nextLesson }) {
+// En la ultima leccion, "Siguiente" pasa a ser el examen final (si existe y
+// ya esta desbloqueado).
+export default function CourseLessonNav({ courseId, previousLesson, nextLesson, exam }) {
   return (
     <nav className={styles.nav} aria-label="Navegación entre lecciones">
       {previousLesson ? (
@@ -27,12 +29,21 @@ export default function CourseLessonNav({ courseId, previousLesson, nextLesson }
           <span>Siguiente lección</span>
           <span className={`${styles.icon} ${styles.iconNext}`} aria-hidden="true" />
         </Link>
+      ) : exam && !exam.locked ? (
+        <Link
+          href={`/cursos/${courseId}/examen`}
+          className={`${styles.navButton} ${styles.navButtonNext}`}
+        >
+          <span>Ir al examen final</span>
+          <span className={`${styles.icon} ${styles.iconNext}`} aria-hidden="true" />
+        </Link>
       ) : (
         <span
           className={`${styles.navButton} ${styles.navButtonNext} ${styles.navButtonDisabled}`}
           aria-disabled="true"
+          title={exam ? "Completa todas las lecciones para rendir el examen final" : undefined}
         >
-          <span>Siguiente lección</span>
+          <span>{exam ? "Examen final bloqueado" : "Fin del curso"}</span>
           <span className={`${styles.icon} ${styles.iconNext}`} aria-hidden="true" />
         </span>
       )}

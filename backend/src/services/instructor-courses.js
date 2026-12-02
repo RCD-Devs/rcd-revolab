@@ -5,6 +5,7 @@ import { getStorageProvider } from '../integrations/storage/storage-provider.js'
 import { slugify } from '../validations/slug.js';
 import { isText, isTextList, isForeignKeyError } from '../validations/fields.js';
 import { toPercent } from './enrollment.js';
+import { notify, notifyAdmins, notifyAllActive } from './notifications.js';
 
 function mapCourseSummary(course) {
   return {
@@ -50,7 +51,8 @@ export async function getCourseForEdit(slug, actorId, isAdmin = false) {
     status: course.status,
     coverImageUrl: course.coverImageUrl,
     visibility: course.visibility,
-    enrollmentRequirement: course.enrollmentRequirement,
+    requiredRankId: course.requiredRankId,
+    reviewNote: course.reviewNote,
     departmentId: course.departmentId,
     department: course.department?.label ?? null,
     categoryId: course.categoryId,
@@ -182,7 +184,7 @@ const EDITABLE_FIELDS = [
   'durationLabel',
   'videoHoursLabel',
   'visibility',
-  'enrollmentRequirement',
+  'requiredRankId',
   'about',
   'learningOutcomes',
   'tools',
@@ -199,7 +201,7 @@ const COURSE_FIELD_CHECKS = {
   durationLabel: optionalLabel,
   videoHoursLabel: optionalLabel,
   visibility: (value) => ['PUBLIC', 'HIDDEN'].includes(value),
-  enrollmentRequirement: (value) => ['NONE', 'RANK_SPECIALIST'].includes(value),
+  requiredRankId: optionalId,
   about: (value) => isTextList(value, 50, 2000),
   learningOutcomes: (value) => isTextList(value, 50, 500),
   tools: (value) =>
@@ -228,7 +230,7 @@ export async function updateCourseBasics(slug, actorId, payload, isAdmin = false
     const updated = await instructorCourseRepository.updateCourse(course.id, data);
     return { id: updated.slug, status: updated.status };
   } catch (error) {
-    if (isForeignKeyError(error)) return { error: 'La categoría o el área no existe.' };
+    if (isForeignKeyError(error)) return { error: 'La categoría, el área o el rango no existe.' };
     throw error;
   }
 }
@@ -266,6 +268,39 @@ export function findPublishProblems(course) {
   return problems;
 }
 
+// Publica un curso ya revisado. Avisa al instructor (si lo aprobo otra
+// persona) y, la primera vez que sale y es publico, a todo el equipo.
+async function approveCourse(course, actorId) {
+  const firstTime = !course.publishedAt;
+  const updated = await instructorCourseRepository.updateCourse(course.id, {
+    status: 'PUBLISHED',
+    reviewNote: null,
+    publishedAt: course.publishedAt ?? new Date(),
+  });
+  if (course.instructorId !== actorId) {
+    await notify(course.instructorId, {
+      title: 'Curso aprobado',
+      description: `"${course.title}" ya está publicado.`,
+      type: 'review',
+      link: `/cursos/${course.slug}`,
+    });
+  }
+  if (firstTime && course.visibility === 'PUBLIC') {
+    await notifyAllActive(
+      {
+        title: 'Nuevo curso disponible',
+        description: course.title,
+        type: 'course',
+        link: `/cursos/${course.slug}`,
+      },
+      { exceptUserId: course.instructorId },
+    );
+  }
+  return { id: updated.slug, status: updated.status, publishedAt: updated.publishedAt };
+}
+
+// "Publicar": un admin publica directo; un instructor lo envia a revision y
+// un admin lo aprueba o lo devuelve (reviewCourse).
 export async function publishCourse(slug, actorId, isAdmin = false) {
   const course = await resolveCourseDetail(slug, actorId, isAdmin);
   if (!course) return null;
@@ -273,17 +308,84 @@ export async function publishCourse(slug, actorId, isAdmin = false) {
   const problems = findPublishProblems(course);
   if (problems.length > 0) return { errors: problems };
 
-  const updated = await instructorCourseRepository.publishCourse(course.id);
-  return { id: updated.slug, status: updated.status, publishedAt: updated.publishedAt };
+  if (isAdmin) return approveCourse(course, actorId);
+  if (course.status === 'PUBLISHED' || course.status === 'REVIEW') {
+    return { id: course.slug, status: course.status };
+  }
+
+  const updated = await instructorCourseRepository.updateCourse(course.id, {
+    status: 'REVIEW',
+    reviewNote: null,
+  });
+  await notifyAdmins(
+    {
+      title: 'Curso para revisar',
+      description: `"${course.title}" espera aprobación.`,
+      type: 'review',
+      link: '/admin',
+    },
+    { exceptUserId: actorId },
+  );
+  return { id: updated.slug, status: updated.status };
 }
 
+// Admin: aprueba (publica) o rechaza (vuelve a borrador con el motivo) un
+// curso enviado a revision.
+export async function reviewCourse(slug, adminId, { decision, note } = {}) {
+  const course = await instructorCourseRepository.findCourseDetailAny(slug);
+  if (!course) return null;
+  if (course.status !== 'REVIEW') return { error: 'El curso no está en revisión.', status: 409 };
+
+  if (decision === 'approve') {
+    const problems = findPublishProblems(course);
+    if (problems.length > 0) return { errors: problems };
+    return approveCourse(course, adminId);
+  }
+  if (decision !== 'reject') return { error: 'Decisión inválida.' };
+
+  const reason = typeof note === 'string' ? note.trim() : '';
+  if (!reason || reason.length > 1000) {
+    return { error: 'Indica el motivo del rechazo (hasta 1000 caracteres).' };
+  }
+  const updated = await instructorCourseRepository.updateCourse(course.id, {
+    status: 'DRAFT',
+    reviewNote: reason,
+  });
+  await notify(course.instructorId, {
+    title: 'Curso devuelto a borrador',
+    description: `"${course.title}": ${reason}`,
+    type: 'review',
+    link: `/instructor/cursos/${course.slug}/editar`,
+  });
+  return { id: updated.slug, status: updated.status };
+}
+
+// Vuelve a borrador (tambien retira un envio a revision). Conserva
+// publishedAt: al volver a publicar no se re-anuncia como curso nuevo.
 export async function unpublishCourse(slug, actorId, isAdmin = false) {
   const course = await resolveCourse(slug, actorId, isAdmin);
   if (!course) return null;
 
+  const updated = await instructorCourseRepository.updateCourse(course.id, { status: 'DRAFT' });
+  return { id: updated.slug, status: updated.status };
+}
+
+// Archivar: sale del catalogo y nadie nuevo se inscribe; quienes ya estaban
+// inscritos conservan el acceso y sus certificados. Desarchivar lo publica
+// de nuevo (ya habia sido aprobado).
+export async function setCourseArchived(slug, actorId, archived, isAdmin = false) {
+  const course = await resolveCourse(slug, actorId, isAdmin);
+  if (!course) return null;
+
+  const from = archived ? 'PUBLISHED' : 'ARCHIVED';
+  if (course.status !== from) {
+    return {
+      error: archived ? 'Solo se puede archivar un curso publicado.' : 'El curso no está archivado.',
+      status: 409,
+    };
+  }
   const updated = await instructorCourseRepository.updateCourse(course.id, {
-    status: 'DRAFT',
-    publishedAt: null,
+    status: archived ? 'ARCHIVED' : 'PUBLISHED',
   });
   return { id: updated.slug, status: updated.status };
 }

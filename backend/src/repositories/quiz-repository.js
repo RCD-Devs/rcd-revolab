@@ -24,7 +24,7 @@ export function findLessonQuiz(lessonId) {
                   slug: true,
                   title: true,
                   instructorId: true,
-                  enrollmentRequirement: true,
+                  requiredRank: { select: { order: true, title: true } },
                   status: true,
                   instructor: { select: { nombre: true } },
                 },

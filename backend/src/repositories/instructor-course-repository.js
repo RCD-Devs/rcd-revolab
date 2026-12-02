@@ -80,13 +80,6 @@ export function updateCourse(courseId, data) {
   return prisma.course.update({ where: { id: courseId }, data });
 }
 
-export function publishCourse(courseId) {
-  return prisma.course.update({
-    where: { id: courseId },
-    data: { status: 'PUBLISHED', publishedAt: new Date() },
-  });
-}
-
 export function renameModule(moduleId, courseId, title) {
   return prisma.module.updateMany({ where: { id: moduleId, courseId }, data: { title } });
 }

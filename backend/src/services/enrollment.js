@@ -3,8 +3,7 @@ import * as profileRepository from '../repositories/profile-repository.js';
 import * as quizRepository from '../repositories/quiz-repository.js';
 import * as courseRepository from '../repositories/course-repository.js';
 import { issueCertificate } from './certificates.js';
-
-const SPECIALIST_RANK_KEY = 'especialista';
+import { promoteRankIfEarned } from './ranks.js';
 
 export function toPercent({ total, completed }) {
   return total === 0 ? 0 : Math.round((completed / total) * 100);
@@ -16,38 +15,38 @@ export function isPrivileged({ userId, role, course }) {
   return role === 'ADMIN' || (role === 'INSTRUCTOR' && course.instructorId === userId);
 }
 
+// Curso exclusivo: `course.requiredRank` ({ order, title }) o null si es abierto.
 async function checkRankRequirement(userId, course) {
-  if (course.enrollmentRequirement !== 'RANK_SPECIALIST') return null;
+  if (!course.requiredRank) return null;
 
-  const [profile, requiredRank] = await Promise.all([
-    profileRepository.findUserProfile(userId),
-    profileRepository.findRankByKey(SPECIALIST_RANK_KEY),
-  ]);
-  const userOrder = profile?.rank?.order ?? -1;
-  const requiredOrder = requiredRank?.order ?? 0;
-  if (userOrder >= requiredOrder) return null;
+  const profile = await profileRepository.findUserProfile(userId);
+  if ((profile?.rank?.order ?? -1) >= course.requiredRank.order) return null;
 
   return {
     allowed: false,
     reason: 'RANK_REQUIRED',
-    message: `Este curso requiere el rango ${requiredRank?.title ?? 'Especialista de Misión'} o superior.`,
+    message: `Este curso es exclusivo para el rango ${course.requiredRank.title} o superior.`,
   };
 }
 
 // Gate del contenido de un curso (lecciones, quizzes, examen). Para alumnos:
-// curso publicado + rango si se exige + inscripcion activa (no DROPPED).
+// curso publicado (o archivado, para quien ya estaba inscrito) + rango si se
+// exige + inscripcion activa (no DROPPED).
 // Ya no inscribe solo al abrir una leccion: la inscripcion es explicita
 // (enrollInCourse) y "cancelar inscripcion" corta el acceso de verdad.
-// `course` necesita: id, instructorId, status, enrollmentRequirement.
+// `course` necesita: id, instructorId, status, requiredRank.
 export async function ensureCourseAccess({ userId, role, course }) {
   if (isPrivileged({ userId, role, course })) return { allowed: true, privileged: true };
 
-  if (course.status !== 'PUBLISHED') {
+  if (course.status !== 'PUBLISHED' && course.status !== 'ARCHIVED') {
     return { allowed: false, reason: 'NOT_PUBLISHED', message: 'Este curso no está disponible.' };
   }
 
-  const rankDenied = await checkRankRequirement(userId, course);
-  if (rankDenied) return rankDenied;
+  // Archivado: no se exige rango de nuevo, solo inscripcion previa.
+  if (course.status === 'PUBLISHED') {
+    const rankDenied = await checkRankRequirement(userId, course);
+    if (rankDenied) return rankDenied;
+  }
 
   const enrollment = await lessonRepository.findEnrollment(userId, course.id);
   if (!enrollment || enrollment.status === 'DROPPED') {
@@ -114,6 +113,7 @@ export async function recalculateEnrollmentProgress(userId, course) {
   });
 
   const certificate = isCompleted ? await issueCertificate({ userId, course }) : null;
+  if (isCompleted) await promoteRankIfEarned(userId);
 
   return {
     ...enrollment,

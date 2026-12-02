@@ -46,13 +46,13 @@ const departments = [
 ];
 
 const ranks = [
-  { key: 'cadete', title: 'Cadete Espacial', category: 'EXPLORACIÓN', order: 0 },
-  { key: 'tripulante', title: 'Tripulante en Formación', category: 'EXPLORACIÓN', order: 1 },
-  { key: 'especialista', title: 'Especialista de Misión', category: 'EXPANSIÓN', order: 2 },
-  { key: 'piloto', title: 'Piloto de Sistemas', category: 'EXPANSIÓN', order: 3 },
-  { key: 'comandante', title: 'Comandante de Misión', category: 'EXPANSIÓN', order: 4 },
-  { key: 'arquitecta', title: 'Arquitecta Orbital', category: 'TRASCENDENCIA', order: 5 },
-  { key: 'exploradora', title: 'Exploradora de Horizontes', category: 'TRASCENDENCIA', order: 6 },
+  { key: 'cadete', title: 'Cadete Espacial', category: 'EXPLORACIÓN', order: 0, minCompletedCourses: 0 },
+  { key: 'tripulante', title: 'Tripulante en Formación', category: 'EXPLORACIÓN', order: 1, minCompletedCourses: 1 },
+  { key: 'especialista', title: 'Especialista de Misión', category: 'EXPANSIÓN', order: 2, minCompletedCourses: 3 },
+  { key: 'piloto', title: 'Piloto de Sistemas', category: 'EXPANSIÓN', order: 3, minCompletedCourses: 5 },
+  { key: 'comandante', title: 'Comandante de Misión', category: 'EXPANSIÓN', order: 4, minCompletedCourses: 8 },
+  { key: 'arquitecta', title: 'Arquitecta Orbital', category: 'TRASCENDENCIA', order: 5, minCompletedCourses: 12 },
+  { key: 'exploradora', title: 'Exploradora de Horizontes', category: 'TRASCENDENCIA', order: 6, minCompletedCourses: 16 },
 ];
 
 const growthHackingQuestions = [
@@ -152,7 +152,6 @@ async function main() {
       avatarUrl: '/images/home/instructor-ariel.webp',
       departmentId: departmentRecords['experiencia-digital'].id,
       rankId: tripulanteRank.id,
-      careerIqNote: 'En progreso 75% hacia el próximo rango',
     },
   });
 
@@ -189,7 +188,6 @@ async function main() {
         videoHoursLabel: '3 horas de contenido en video',
         status: 'PUBLISHED',
         visibility: 'PUBLIC',
-        enrollmentRequirement: 'NONE',
         publishedAt: new Date(),
         categoryId: categoryRecords['growth-hacking'].id,
         departmentId: departmentRecords['experiencia-digital'].id,

@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import * as certificateRepository from '../repositories/certificate-repository.js';
+import { notify } from './notifications.js';
 
 // Helvetica estandar de pdf-lib solo codifica WinAnsi: un emoji u otro
 // caracter fuera de Latin-1 en el nombre o el titulo lanzaba excepcion, y
@@ -71,21 +72,29 @@ function buildLinkedinMessage(courseTitle) {
 // Solo crea el registro: el PDF se genera al descargarlo (getCertificatePdf).
 // Antes se subia al bucket publico con una key predecible
 // (certificates/{slug}-{userId}.pdf), saltandose la URL firmada.
+// Un certificado revocado no se vuelve a emitir solo: devuelve null.
 export async function issueCertificate({ userId, course }) {
   const existing = await certificateRepository.findCertificate(userId, course.id);
-  if (existing) return existing;
+  if (existing) return existing.revokedAt ? null : existing;
 
-  return certificateRepository.createCertificate({
+  const certificate = await certificateRepository.createCertificate({
     userId,
     courseId: course.id,
     linkedinMessage: buildLinkedinMessage(course.title),
   });
+  await notify(userId, {
+    title: 'Certificado emitido',
+    description: `Completaste "${course.title}". Ya puedes descargar tu certificado.`,
+    type: 'certificate',
+    link: '/perfil?tab=certificados',
+  });
+  return certificate;
 }
 
-// PDF del certificado, solo para su dueño. null si no existe o no es suyo.
+// PDF del certificado, solo para su dueño y si no esta revocado.
 export async function getCertificatePdf(certificateId, userId) {
   const certificate = await certificateRepository.findCertificateById(certificateId);
-  if (!certificate || certificate.userId !== userId) return null;
+  if (!certificate || certificate.userId !== userId || certificate.revokedAt) return null;
 
   const bytes = await renderCertificatePdf({
     recipientName: certificate.user.nombre,
@@ -114,7 +123,7 @@ function toPublicCertificate(certificate) {
 
 export async function getCertificateForUser(certificateId, userId) {
   const certificate = await certificateRepository.findCertificateById(certificateId);
-  if (!certificate || certificate.userId !== userId) return null;
+  if (!certificate || certificate.userId !== userId || certificate.revokedAt) return null;
   return toPublicCertificate(certificate);
 }
 
@@ -123,6 +132,61 @@ export async function getCertificateForUserAndCourse(courseSlug, userId) {
     userId,
     courseSlug,
   );
-  if (!certificate) return null;
+  if (!certificate || certificate.revokedAt) return null;
   return toPublicCertificate(certificate);
+}
+
+const formatIssuedDate = (date) =>
+  new Intl.DateTimeFormat('es-CL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'America/Santiago',
+  }).format(date);
+
+// Verificacion publica (enlace para LinkedIn): solo nombre, curso, fecha y si
+// sigue valido. Sin datos de contacto.
+export async function getCertificateVerification(certificateId) {
+  const certificate = await certificateRepository.findCertificateById(certificateId);
+  if (!certificate) return null;
+  return {
+    id: certificate.id,
+    recipientName: certificate.user.nombre,
+    courseTitle: certificate.course.title,
+    courseId: certificate.course.slug,
+    issuedAt: formatIssuedDate(certificate.issuedAt),
+    valid: !certificate.revokedAt,
+    revokedAt: certificate.revokedAt ? formatIssuedDate(certificate.revokedAt) : null,
+  };
+}
+
+export async function listCertificatesForAdmin({ search } = {}) {
+  const certificates = await certificateRepository.findCertificatesForAdmin({ search });
+  return certificates.map((certificate) => ({
+    id: certificate.id,
+    recipientName: certificate.user.nombre,
+    recipientEmail: certificate.user.email,
+    courseTitle: certificate.course.title,
+    issuedAt: certificate.issuedAt,
+    revokedAt: certificate.revokedAt,
+    revokedReason: certificate.revokedReason,
+  }));
+}
+
+// Admin: revoca (no borra) para que la verificacion publica diga "no valido".
+export async function revokeCertificate(certificateId, reason) {
+  const text = typeof reason === 'string' ? reason.trim() : '';
+  if (!text || text.length > 500) return { error: 'Indica el motivo (hasta 500 caracteres).' };
+
+  const certificate = await certificateRepository.findCertificateById(certificateId);
+  if (!certificate) return null;
+  if (certificate.revokedAt) return { error: 'El certificado ya está revocado.', status: 409 };
+
+  const updated = await certificateRepository.revokeCertificate(certificateId, text);
+  await notify(certificate.userId, {
+    title: 'Certificado revocado',
+    description: `Tu certificado de "${certificate.course.title}" fue revocado: ${text}`,
+    type: 'certificate',
+  });
+  return { id: updated.id, revokedAt: updated.revokedAt };
 }

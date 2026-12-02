@@ -28,6 +28,8 @@ export async function getAdminCourses() {
     id: course.slug,
     title: course.title,
     status: course.status,
+    visibility: course.visibility,
+    reviewNote: course.reviewNote,
     coverImageUrl: course.coverImageUrl,
     students: course._count.enrollments,
     instructorName: course.instructor.nombre,

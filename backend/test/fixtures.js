@@ -4,7 +4,7 @@ import prisma from '../src/config/db.js';
 
 export function createFixtures(prefix) {
   const tag = `${prefix}-${Date.now()}`;
-  const ids = { users: [], courses: [] };
+  const ids = { users: [], courses: [], paths: [] };
 
   async function makeUser(role, name) {
     const user = await prisma.user.create({
@@ -82,6 +82,8 @@ export function createFixtures(prefix) {
 
   async function cleanup() {
     const where = { courseId: { in: ids.courses } };
+    await prisma.learningPath.deleteMany({ where: { OR: [{ id: { in: ids.paths } }, { createdById: { in: ids.users } }] } });
+    await prisma.comment.deleteMany({ where: { OR: [where, { userId: { in: ids.users } }] } });
     await prisma.certificate.deleteMany({ where });
     await prisma.quizAttempt.deleteMany({ where: { userId: { in: ids.users } } });
     await prisma.enrollment.deleteMany({ where });

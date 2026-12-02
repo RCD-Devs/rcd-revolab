@@ -105,7 +105,7 @@ export default function CourseLessonPage({ lessonData }) {
               <p className={styles.lessonMeta}>Este quiz todavía no tiene preguntas.</p>
             )}
 
-            <CourseLessonBody transcript={transcript} materials={lesson.materials} />
+            <CourseLessonBody lessonId={lesson.id} transcript={transcript} materials={lesson.materials} />
 
             {isCompleted ? (
               <p className={styles.completedNote}>Lección completada ✓</p>

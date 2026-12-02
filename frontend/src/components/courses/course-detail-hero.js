@@ -19,7 +19,20 @@ export default function CourseDetailHero({ course }) {
         <div className={styles.badges}>
           {course.category && <span className={styles.badgePrimary}>{course.category}</span>}
           {course.level && <span className={styles.badgeSecondary}>{course.level}</span>}
-          {course.isPreview && <span className={styles.badgeSecondary}>Borrador · vista previa</span>}
+          {course.isPreview && (
+            <span className={styles.badgeSecondary}>
+              {course.status === "REVIEW" ? "En revisión" : "Borrador"} · vista previa
+            </span>
+          )}
+          {course.status === "ARCHIVED" && <span className={styles.badgeSecondary}>Archivado</span>}
+          {course.requiredRank && (
+            <span className={styles.badgeSecondary}>Exclusivo: {course.requiredRank} o superior</span>
+          )}
+          {course.rating?.count > 0 && (
+            <span className={styles.badgeSecondary}>
+              ★ {course.rating.average.toFixed(1)} ({course.rating.count})
+            </span>
+          )}
         </div>
 
         <h1 className={styles.title}>{course.title}</h1>

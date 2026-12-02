@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import Image from "next/image";
 import Link from "next/link";
 import InstructorLessonEditorModal from "./instructor-lesson-editor-modal";
@@ -15,10 +16,12 @@ const instructorCourseSteps = [
   { id: "rules", label: "Reglas y Publicación", viewTitle: "Reglas y Publicación", icon: "/icons/instructor-step-rules.svg" },
 ];
 
-const instructorEnrollmentOptions = [
-  { id: "NONE", label: "Sin requisitos" },
-  { id: "RANK_SPECIALIST", label: "Exclusivo: Rango Especialista o superior" },
-];
+const COURSE_STATUS_LABELS = {
+  DRAFT: "Borrador",
+  REVIEW: "En revisión",
+  PUBLISHED: "Publicado",
+  ARCHIVED: "Archivado",
+};
 
 const instructorLevelOptions = ["Fundamentos", "Nivel Intermedio", "Nivel Avanzado"];
 
@@ -667,7 +670,7 @@ function StepContent({
   );
 }
 
-function StepRules({ draft, onChange }) {
+function StepRules({ draft, onChange, ranks }) {
   return (
     <div className={styles.rulesPanel}>
       <section className={styles.rulesSection}>
@@ -694,15 +697,19 @@ function StepRules({ draft, onChange }) {
         <h3 className={styles.rulesHeading}>Requisitos de Inscripción</h3>
         <div className={styles.selectWrap}>
           <select
-            value={draft.enrollmentRequirement}
-            onChange={(event) => onChange({ enrollmentRequirement: event.target.value })}
+            value={draft.requiredRankId ?? ""}
+            onChange={(event) => onChange({ requiredRankId: event.target.value })}
             className={styles.select}
+            aria-label="Rango requerido para inscribirse"
           >
-            {instructorEnrollmentOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
+            <option value="">Abierto a todos</option>
+            {ranks
+              .filter((rank) => rank.minCompletedCourses > 0)
+              .map((rank) => (
+                <option key={rank.id} value={rank.id}>
+                  Exclusivo: {rank.title} o superior ({rank.minCompletedCourses}+ cursos completados)
+                </option>
+              ))}
           </select>
         </div>
       </section>
@@ -729,13 +736,18 @@ const EMPTY_DRAFT = {
   learningOutcomes: [],
   tools: [],
   visibility: "PUBLIC",
-  enrollmentRequirement: "NONE",
+  requiredRankId: "",
+  status: "DRAFT",
+  reviewNote: null,
   finalExam: null,
   modules: [],
 };
 
 export default function InstructorCourseEditorContent({ courseId, isNew = false }) {
   const router = useRouter();
+  const { data: session } = useSession();
+  const isAdmin = session?.user?.role === "ADMIN";
+  const [ranks, setRanks] = useState([]);
   const [activeStep, setActiveStep] = useState("basic");
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [id, setId] = useState(isNew ? null : courseId);
@@ -762,6 +774,11 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
       .then((res) => res.json())
       .then((data) => setCategories(data.categories ?? []))
       .catch(() => setCategories([]));
+
+    fetch("/api/ranks")
+      .then((res) => res.json())
+      .then((data) => setRanks(data.ranks ?? []))
+      .catch(() => setRanks([]));
   }, []);
 
   useEffect(() => {
@@ -816,7 +833,7 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           learningOutcomes: draft.learningOutcomes,
           tools: draft.tools,
           visibility: draft.visibility,
-          enrollmentRequirement: draft.enrollmentRequirement,
+          requiredRankId: draft.requiredRankId || "",
         }),
       });
       if (!response.ok) {
@@ -839,14 +856,37 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
     if (!(await handleSave())) return;
     const currentId = await ensureCourseExists();
     const response = await fetch(`/api/instructor/courses/${currentId}/publish`, { method: "POST" });
+    const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
       setSaveError(data.error ?? "No se pudo publicar el curso.");
       setPublishErrors(data.errors ?? []);
       return;
     }
     setPublishErrors([]);
+    // Un instructor lo envia a revision: se queda en el editor viendo el estado.
+    if (data.course?.status === "REVIEW") {
+      setDraft((current) => ({ ...current, status: "REVIEW", reviewNote: null }));
+      return;
+    }
     router.push("/instructor");
+  }
+
+  async function handleArchive(archived) {
+    const question = archived
+      ? "¿Archivar el curso? Sale del catálogo y nadie nuevo podrá inscribirse; quienes ya lo toman conservan el acceso."
+      : "¿Volver a publicar el curso en el catálogo?";
+    if (!window.confirm(question)) return;
+    const response = await fetch(`/api/instructor/courses/${id}/archive`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setSaveError(data.error ?? "No se pudo cambiar el estado del curso.");
+      return;
+    }
+    setDraft((current) => ({ ...current, status: data.course.status }));
   }
 
   async function handleCoverUpload(file) {
@@ -1083,6 +1123,7 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           <div className={styles.subheaderCopy}>
             <h1 className={styles.subheaderTitle}>{displayTitle}</h1>
             <p className={styles.subheaderSubtitle}>
+              {COURSE_STATUS_LABELS[draft.status] ?? "Borrador"} ·{" "}
               {saveError || (isDirty ? "Cambios sin guardar" : "Guardado")}
             </p>
           </div>
@@ -1098,12 +1139,36 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
             <Image src="/icons/instructor-save.svg" alt="" width={16} height={16} />
             Guardar
           </button>
-          <button type="button" className={styles.publishButton} onClick={handlePublish} disabled={isSaving}>
-            <Image src="/icons/instructor-publish.svg" alt="" width={16} height={16} />
-            Publicar
-          </button>
+          {(draft.status === "DRAFT" || (draft.status === "REVIEW" && isAdmin)) && (
+            <button type="button" className={styles.publishButton} onClick={handlePublish} disabled={isSaving}>
+              <Image src="/icons/instructor-publish.svg" alt="" width={16} height={16} />
+              {isAdmin ? "Publicar" : "Enviar a revisión"}
+            </button>
+          )}
+          {draft.status === "PUBLISHED" && id && (
+            <button type="button" className={styles.saveButton} onClick={() => handleArchive(true)}>
+              Archivar
+            </button>
+          )}
+          {draft.status === "ARCHIVED" && id && (
+            <button type="button" className={styles.publishButton} onClick={() => handleArchive(false)}>
+              Volver a publicar
+            </button>
+          )}
         </div>
       </div>
+
+      {draft.status === "REVIEW" && (
+        <p className={styles.statusNote} role="status">
+          Enviado a revisión: un administrador lo aprobará o te dirá qué ajustar. Puedes seguir
+          editándolo mientras tanto.
+        </p>
+      )}
+      {draft.status === "DRAFT" && draft.reviewNote && (
+        <p className={styles.stepErrorList} role="alert" style={{ paddingLeft: 16 }}>
+          Un administrador devolvió este curso: {draft.reviewNote}
+        </p>
+      )}
 
       {publishErrors.length > 0 && (
         <ul className={styles.stepErrorList} role="alert">
@@ -1173,7 +1238,7 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           {activeStep === "rules" && (
             <>
               <h2 className={styles.stepTitle}>{activeStepMeta?.viewTitle}</h2>
-              <StepRules draft={draft} onChange={updateDraft} />
+              <StepRules draft={draft} onChange={updateDraft} ranks={ranks} />
             </>
           )}
         </main>

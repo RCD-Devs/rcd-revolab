@@ -10,7 +10,7 @@ export default async function Home() {
   const session = await auth();
 
   const [recommendedCourses, newCourses, continueCourses] = await Promise.all([
-    getRecommendedCourses(),
+    getRecommendedCourses(session?.user?.id ?? null),
     listCourses({ filter: "nuevos" }),
     session?.user?.id ? getProfileCourses(session.user.id, "in-progress") : Promise.resolve([]),
   ]);

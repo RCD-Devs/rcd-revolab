@@ -78,6 +78,10 @@ export default function CourseCertificatePage({ courseId, certificate }) {
                 <Image src="/icons/linkedin.svg" alt="" width={16} height={16} />
                 Compartir en LinkedIn
               </button>
+
+              <a href={`/verificar/${certificate.id}`} className={styles.downloadButton} target="_blank" rel="noreferrer">
+                Enlace de verificación
+              </a>
             </div>
           </aside>
         </div>

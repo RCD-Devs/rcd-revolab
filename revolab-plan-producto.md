@@ -138,19 +138,24 @@ salvo mensajes y confirmaciones.
 **Pendiente de la Fase 1:** revisar visualmente la página de lección en el navegador
 (las capturas automáticas fallaron por el navegador, no por la app).
 
-### Fase 2 — Funcionalidades completas
-- Rutas de aprendizaje (secuencias de cursos) con su constructor
-- Rangos/gamificación con regla automática (por cursos completados) y cursos
-  exclusivos por rango
-- Visibilidad "oculto, solo con enlace" funcionando
-- Flujo de revisión: el instructor envía a revisión, un admin aprueba o rechaza
-- Notificaciones in-app
-- Admin: CRUD de categorías y áreas; certificados (listado, revocación,
-  verificación pública); textos en español, sin `alert()`, usable en móvil
-- Q&A por lección con respuesta del instructor, valoraciones de curso,
-  recomendaciones por área
-- Generación de preguntas con IA para el instructor (requiere elegir proveedor
-  y clave de API)
+### Fase 2 — Funcionalidades completas ✅ implementada (rama `feature/fase-2-funcionalidades`), salvo IA
+- ✅ Rutas de aprendizaje: constructor en `/instructor/rutas` (instructor: las suyas; admin: todas),
+  páginas `/rutas` y `/rutas/[id]` con avance por persona y "siguiente paso". Solo admiten cursos
+  publicados y públicos; publicar exige 2 cursos.
+- ✅ Rangos automáticos por cursos completados (0/1/3/5/8/12/16), nunca bajan, aviso al subir.
+  Cursos exclusivos por cualquier rango (reemplaza el antiguo "solo Especialista").
+- ✅ Oculto: fuera de catálogo, búsqueda y recomendados; se entra con el enlace.
+- ✅ Revisión: el instructor envía, el admin aprueba (publica) o devuelve con motivo; el admin
+  publica directo. Archivar: sale del catálogo, los inscritos conservan acceso y certificados.
+- ✅ Notificaciones por persona con enlace: revisión, aprobado/devuelto, curso nuevo, certificado,
+  rango, Q&A. "Marcar todas" en una llamada.
+- ✅ Admin: cola de revisión, listado de cursos usable en móvil, CRUD de categorías y áreas (no
+  borra si están en uso), certificados (búsqueda, revocación con motivo), roles en español y sin
+  `alert()`.
+- ✅ Certificados: verificación pública en `/verificar/[id]` (enlace para LinkedIn); un
+  certificado revocado no se descarga ni se re-emite solo.
+- ✅ Q&A por lección (pestaña "Preguntas"), valoraciones 1–5 con comentario, recomendados por área.
+- ⏳ Generación de preguntas con IA: pendiente de elegir proveedor y clave de API.
 
 ### Fase 3 — Login compartido con RGC
 - Provider que valida el token firmado por RGC (`iss`, `aud`, `exp` corto, `jti` de un uso)
@@ -178,4 +183,6 @@ salvo mensajes y confirmaciones.
 | Regla de certificado | 100 % de lecciones + examen final ≥ umbral (80 % por defecto); siempre se emite |
 | Asignaciones y reportes RRHH | Siguiente MVP |
 | Recuperación de contraseña | No construir; RGC + reset por admin |
-| ¿Instructor puede borrar sus cursos? (spec: solo admin) | Pendiente. Recomendación: solo borradores sin alumnos; publicados → archivar |
+| ¿Instructor puede borrar sus cursos? (spec: solo admin) | Puede borrar los suyos solo si no tienen alumnos ni certificados; si los tienen, se archivan (Fase 2) |
+| Regla de rangos | Por cursos completados: 0/1/3/5/8/12/16; nunca bajan |
+| Publicación | Instructor envía a revisión; admin aprueba o devuelve con motivo |

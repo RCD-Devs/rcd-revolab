@@ -1,7 +1,10 @@
 import * as quizRepository from '../repositories/quiz-repository.js';
 import * as courseRepository from '../repositories/course-repository.js';
-import { recalculateEnrollmentProgress, ensureCourseAccess } from './enrollment.js';
-import { issueCertificate } from './certificates.js';
+import {
+  recalculateEnrollmentProgress,
+  ensureCourseAccess,
+  hasCompletedAllLessons,
+} from './enrollment.js';
 
 // Misma lógica que calculateExamScore en frontend/src/data/course-exam-data.js,
 // movida a servidor para que sea la fuente de verdad (el cliente no debe
@@ -59,11 +62,28 @@ export async function submitLessonQuiz(lessonId, userId, answers, role) {
   return { score, passed, passThreshold: quiz.passThreshold };
 }
 
+// El examen final se rinde recien con el 100% de lecciones completadas
+// (antes el candado era solo visual y la URL directa lo saltaba). Admin y
+// el instructor dueño pasan siempre, para poder revisarlo.
+async function ensureExamAccess({ userId, role, course }) {
+  const access = await ensureCourseAccess({ userId, role, course });
+  if (!access.allowed || access.privileged) return access;
+
+  if (!(await hasCompletedAllLessons(userId, course.id))) {
+    return {
+      allowed: false,
+      reason: 'LESSONS_PENDING',
+      message: 'Completa todas las lecciones del curso antes de rendir el examen final.',
+    };
+  }
+  return access;
+}
+
 export async function getCourseExam(courseSlug, userId, role) {
   const course = await courseRepository.findCourseForExamBySlug(courseSlug);
   if (!course) return null;
 
-  const access = await ensureCourseAccess({ userId, role, course });
+  const access = await ensureExamAccess({ userId, role, course });
   if (!access.allowed) return { accessDenied: true, message: access.message };
 
   const quiz = await quizRepository.findCourseExam(course.id);
@@ -82,7 +102,7 @@ export async function submitCourseExam(courseSlug, userId, answers, role) {
   const course = await courseRepository.findCourseForExamBySlug(courseSlug);
   if (!course) return null;
 
-  const access = await ensureCourseAccess({ userId, role, course });
+  const access = await ensureExamAccess({ userId, role, course });
   if (!access.allowed) return { accessDenied: true, message: access.message };
 
   const quiz = await quizRepository.findCourseExam(course.id);
@@ -93,19 +113,12 @@ export async function submitCourseExam(courseSlug, userId, answers, role) {
 
   await quizRepository.createQuizAttempt({ userId, quizId: quiz.id, answers, score, passed });
 
-  let certificate = null;
-
-  if (passed) {
-    await recalculateEnrollmentProgress(userId, course.id);
-    if (course.autoCertificate) {
-      certificate = await issueCertificate({ userId, course });
-    }
-  }
+  const enrollment = passed ? await recalculateEnrollmentProgress(userId, course) : null;
 
   return {
     score,
     passed,
     passThreshold: quiz.passThreshold,
-    certificateId: certificate?.id ?? null,
+    certificateId: enrollment?.certificateId ?? null,
   };
 }

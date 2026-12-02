@@ -8,6 +8,10 @@ import * as localStorage from './local-storage.js';
 import * as r2Storage from './r2-storage.js';
 
 export function getStorageProvider() {
-  const provider = process.env.STORAGE_PROVIDER ?? 'local';
-  return provider === 'r2' ? r2Storage : localStorage;
+  const provider = process.env.STORAGE_PROVIDER;
+  if (provider === 'r2') return r2Storage;
+  if (provider === 'local' || process.env.NODE_ENV !== 'production') return localStorage;
+  // En produccion caer silenciosamente a "local" escribia al filesystem de
+  // la funcion serverless (se pierde) y activaba rutas de dev. Mejor fallar.
+  throw new Error('STORAGE_PROVIDER debe ser "r2" o "local" en producción');
 }

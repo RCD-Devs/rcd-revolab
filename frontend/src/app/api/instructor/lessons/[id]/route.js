@@ -20,6 +20,9 @@ export async function PATCH(request, { params }) {
   if (!lesson) {
     return NextResponse.json({ error: "Lección no encontrada" }, { status: 404 });
   }
+  if (lesson.error) {
+    return NextResponse.json({ error: lesson.error }, { status: 400 });
+  }
 
   return NextResponse.json({ lesson });
 }

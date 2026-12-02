@@ -118,7 +118,13 @@ export function updateModuleOrder(moduleId, order) {
 // cuanto algun alumno tenga progreso en alguna leccion del modulo.
 export async function deleteModule(moduleId, courseId) {
   return prisma.$transaction(async (tx) => {
-    const lessons = await tx.lesson.findMany({ where: { moduleId }, select: { id: true } });
+    // El filtro por courseId va tambien aqui: sin el, un moduleId de otro
+    // curso borraba el progreso de sus alumnos aunque el deleteMany de abajo
+    // (scoped) no borrara el modulo.
+    const lessons = await tx.lesson.findMany({
+      where: { moduleId, module: { courseId } },
+      select: { id: true },
+    });
     if (lessons.length > 0) {
       await tx.lessonProgress.deleteMany({
         where: { lessonId: { in: lessons.map((lesson) => lesson.id) } },

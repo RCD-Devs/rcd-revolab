@@ -1,23 +1,26 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { getCertificateForUser } from "@revolab/backend/services/certificates";
-import { getStorageProvider } from "@revolab/backend/integrations/storage/storage-provider";
+import { getCertificatePdf } from "@revolab/backend/services/certificates";
 
-export async function GET(request, { params }) {
+// El PDF se genera en cada descarga a partir de la BD (no vive en storage).
+export async function GET(_request, { params }) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "No autenticado" }, { status: 401 });
   }
 
   const { id } = await params;
-  const certificate = await getCertificateForUser(id, session.user.id);
+  const pdf = await getCertificatePdf(id, session.user.id);
 
-  if (!certificate) {
+  if (!pdf) {
     return NextResponse.json({ error: "Certificado no encontrado" }, { status: 404 });
   }
 
-  const storage = getStorageProvider();
-  const url = await storage.getSignedUrl(certificate.pdfKey);
-
-  return NextResponse.redirect(new URL(url, request.url));
+  return new NextResponse(pdf.bytes, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="${pdf.fileName}"`,
+      "Cache-Control": "private, no-store",
+    },
+  });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { checkUpload } from "@revolab/backend/validations/upload";
 import { requireRole } from "@/lib/require-role";
 import { uploadLessonMaterial } from "@revolab/backend/services/instructor-courses";
 
@@ -12,6 +13,11 @@ export async function POST(request, { params }) {
 
   if (!file || typeof file === "string") {
     return NextResponse.json({ error: "Falta el archivo 'file'" }, { status: 400 });
+  }
+
+  const invalid = checkUpload("material", { type: file.type, size: file.size });
+  if (invalid) {
+    return NextResponse.json({ error: invalid.error }, { status: invalid.status });
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());

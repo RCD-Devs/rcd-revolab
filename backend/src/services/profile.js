@@ -59,7 +59,7 @@ export async function getProfileRank(userId) {
 
 export async function updateProfileBasics(userId, { name }) {
   const data = {};
-  if (typeof name === 'string' && name.trim()) data.nombre = name.trim();
+  if (typeof name === 'string' && name.trim()) data.nombre = name.trim().slice(0, 120);
 
   const updated = await profileRepository.updateUserProfile(userId, data);
   return { name: updated.nombre };

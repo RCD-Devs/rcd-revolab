@@ -263,7 +263,10 @@ model Certificate {
   user            User     @relation(fields: [userId], references: [id])
   courseId        String
   course          Course   @relation(fields: [courseId], references: [id])
-  pdfKey          String // key/path en storage
+  /// Legado: el PDF ahora se genera al descargar. Solo lo tienen los
+  /// certificados emitidos antes de ese cambio (sus objetos en R2 se pueden
+  /// borrar y luego eliminar esta columna).
+  pdfKey          String?
   linkedinMessage String
   issuedAt        DateTime @default(now())
 

@@ -46,11 +46,19 @@ export async function getSignedUrl(key, { expiresInSeconds = 3600 } = {}) {
 // URL, sin pasar el archivo por una función serverless de Vercel (que corta
 // el body en 4.5 MB). Requiere que el bucket tenga CORS habilitado para el
 // origen del sitio (ver R2_PUBLIC_URL en .env.example).
-export async function getUploadUrl(key, contentType, { expiresInSeconds = 900 } = {}) {
+// ContentLength queda dentro de la firma: el PUT solo es valido con
+// exactamente el tamaño que se valido al pedir la URL (antes el limite de
+// tamaño solo comparaba lo que declaraba el cliente).
+export async function getUploadUrl(
+  key,
+  contentType,
+  { expiresInSeconds = 900, contentLength } = {},
+) {
   const command = new PutObjectCommand({
     Bucket: process.env.R2_BUCKET_NAME,
     Key: key,
     ContentType: contentType,
+    ContentLength: contentLength,
   });
   return presignUrl(getClient(), command, { expiresIn: expiresInSeconds });
 }

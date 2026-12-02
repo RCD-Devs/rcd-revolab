@@ -21,17 +21,13 @@ export function findCertificateById(id) {
     where: { id },
     include: {
       user: { select: { nombre: true } },
-      course: { select: { title: true, slug: true } },
+      course: { select: { title: true, slug: true, instructor: { select: { nombre: true } } } },
     },
   });
 }
 
-export function createCertificate({ userId, courseId, pdfKey, linkedinMessage }) {
+export function createCertificate({ userId, courseId, linkedinMessage }) {
   return prisma.certificate.create({
-    data: { userId, courseId, pdfKey, linkedinMessage },
+    data: { userId, courseId, linkedinMessage },
   });
-}
-
-export function findUserForCertificate(userId) {
-  return prisma.user.findUnique({ where: { id: userId }, select: { nombre: true } });
 }

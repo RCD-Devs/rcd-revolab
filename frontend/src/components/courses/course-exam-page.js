@@ -12,6 +12,8 @@ import styles from "./course-exam.module.css";
 const COPY = {
   startLabel: "Comenzar Examen",
   success: { title: "¡Felicidades!", description: "Has completado el curso y desbloqueado tu certificado oficial.", ctaLabel: "Ver Certificado" },
+  // Aprobado pero sin certificado (el curso no emite certificado).
+  passedNoCertificate: { title: "¡Aprobaste!", description: "Completaste el examen final del curso.", ctaLabel: "Volver al curso" },
   failure: {
     title: "No has aprobado",
     description: "Te sugerimos repasar el curso y volver a intentarlo.",
@@ -26,6 +28,8 @@ export default function CourseExamPage({ examData }) {
   const [answers, setAnswers] = useState({});
   const [score, setScore] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [certificateId, setCertificateId] = useState(null);
+  const [submitError, setSubmitError] = useState("");
 
   const courseUrl = `/cursos/${course.id}`;
   const certificateUrl = `/cursos/${course.id}/examen/certificado`;
@@ -54,9 +58,20 @@ export default function CourseExamPage({ examData }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: nextAnswers }),
       });
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
+      // Antes un error (403, 500) se mostraba como "No has aprobado 0%".
+      if (!response.ok) {
+        setSubmitError(result.error ?? "No pudimos enviar tu examen. Intenta de nuevo.");
+        setPhase("intro");
+        return;
+      }
+      setSubmitError("");
       setScore(result.score ?? 0);
+      setCertificateId(result.certificateId ?? null);
       setPhase(result.passed ? "success" : "failure");
+    } catch {
+      setSubmitError("No pudimos enviar tu examen. Revisa tu conexión e intenta de nuevo.");
+      setPhase("intro");
     } finally {
       setIsSubmitting(false);
     }
@@ -94,7 +109,7 @@ export default function CourseExamPage({ examData }) {
           <CourseExamPanel
             variant="intro"
             title={exam.title}
-            description={exam.description}
+            description={submitError || exam.description}
             startLabel={COPY.startLabel}
             onStart={handleStart}
           />
@@ -114,11 +129,15 @@ export default function CourseExamPage({ examData }) {
         {phase === "success" && (
           <CourseExamPanel
             variant="success"
-            title={COPY.success.title}
-            description={COPY.success.description}
+            title={certificateId ? COPY.success.title : COPY.passedNoCertificate.title}
+            description={
+              certificateId ? COPY.success.description : COPY.passedNoCertificate.description
+            }
             score={score}
-            certificateUrl={certificateUrl}
-            successCtaLabel={COPY.success.ctaLabel}
+            certificateUrl={certificateId ? certificateUrl : courseUrl}
+            successCtaLabel={
+              certificateId ? COPY.success.ctaLabel : COPY.passedNoCertificate.ctaLabel
+            }
           />
         )}
 

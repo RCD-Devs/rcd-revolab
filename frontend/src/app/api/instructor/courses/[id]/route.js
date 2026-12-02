@@ -34,6 +34,9 @@ export async function PATCH(request, { params }) {
   if (!course) {
     return NextResponse.json({ error: "Curso no encontrado" }, { status: 404 });
   }
+  if (course.error) {
+    return NextResponse.json({ error: course.error }, { status: 400 });
+  }
 
   return NextResponse.json({ course });
 }

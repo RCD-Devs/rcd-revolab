@@ -12,7 +12,7 @@ function resolveKeyPath(key) {
   const safeKey = key.replace(/^\/+/, '');
   const fullPath = path.resolve(STORAGE_ROOT, safeKey);
 
-  if (!fullPath.startsWith(STORAGE_ROOT)) {
+  if (!fullPath.startsWith(STORAGE_ROOT + path.sep)) {
     throw new Error(`Storage key inválida: ${key}`);
   }
 

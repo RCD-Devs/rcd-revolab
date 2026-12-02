@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import * as adminRepository from '../repositories/admin-repository.js';
 import { hashPassword } from '../auth/password.js';
 import { isAllowedInstitutionalEmail, ALLOWED_EMAIL_DOMAINS } from '../validations/email.js';
+import { isText, isForeignKeyError } from '../validations/fields.js';
+
+const INVALID_DEPARTMENT = { ok: false, error: 'El área seleccionada no existe' };
 
 export async function getAdminStats() {
   const [activeUsers, publishedCourses, totalEnrollments, completedEnrollments] =
@@ -61,8 +64,8 @@ export async function createAdminUser({ email, nombre, role, departmentId }) {
     const domainsList = ALLOWED_EMAIL_DOMAINS.map((domain) => `@${domain}`).join(', ');
     return { ok: false, error: `Debe ser un correo institucional (${domainsList})` };
   }
-  if (!nombre?.trim()) {
-    return { ok: false, error: 'El nombre es obligatorio' };
+  if (!isText(nombre, 120, { min: 1 })) {
+    return { ok: false, error: 'El nombre es obligatorio (máx. 120 caracteres)' };
   }
   if (role && !VALID_ROLES.includes(role)) {
     return { ok: false, error: 'Rol inválido' };
@@ -76,13 +79,19 @@ export async function createAdminUser({ email, nombre, role, departmentId }) {
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await hashPassword(temporaryPassword);
 
-  const user = await adminRepository.createUser({
-    email: normalizedEmail,
-    nombre: nombre.trim(),
-    passwordHash,
-    role: role ?? 'STUDENT',
-    departmentId: departmentId || null,
-  });
+  let user;
+  try {
+    user = await adminRepository.createUser({
+      email: normalizedEmail,
+      nombre: nombre.trim(),
+      passwordHash,
+      role: role ?? 'STUDENT',
+      departmentId: departmentId || null,
+    });
+  } catch (error) {
+    if (isForeignKeyError(error)) return INVALID_DEPARTMENT;
+    throw error;
+  }
 
   return {
     ok: true,
@@ -113,12 +122,22 @@ export async function updateAdminUser(userId, { nombre, role, departmentId }) {
     return { ok: false, error: 'Rol inválido' };
   }
 
+  if (nombre !== undefined && !isText(nombre, 120, { min: 1 })) {
+    return { ok: false, error: 'Nombre inválido' };
+  }
+
   const data = {};
-  if (nombre !== undefined && nombre.trim()) data.nombre = nombre.trim();
+  if (nombre !== undefined) data.nombre = nombre.trim();
   if (role !== undefined) data.role = role;
   if (departmentId !== undefined) data.departmentId = departmentId || null;
 
-  const updated = await adminRepository.updateUser(userId, data);
+  let updated;
+  try {
+    updated = await adminRepository.updateUser(userId, data);
+  } catch (error) {
+    if (isForeignKeyError(error)) return INVALID_DEPARTMENT;
+    throw error;
+  }
   return {
     ok: true,
     user: { id: updated.id, name: updated.nombre, role: updated.role },

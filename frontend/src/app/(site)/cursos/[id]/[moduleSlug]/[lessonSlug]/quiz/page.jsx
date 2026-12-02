@@ -1,3 +1,4 @@
+import AccessDenied from "@/components/access-denied";
 import { notFound } from "next/navigation";
 import CourseQuizPage from "@/components/courses/course-quiz-page";
 import { auth } from "@/auth";
@@ -22,11 +23,7 @@ export default async function QuizPage({ params }) {
   }
 
   if (lessonData.accessDenied) {
-    return (
-      <div style={{ padding: "64px 24px", textAlign: "center" }}>
-        <p>{lessonData.message}</p>
-      </div>
-    );
+    return <AccessDenied message={lessonData.message} href={`/cursos/${id}`} />;
   }
 
   // El quiz se busca por el id interno de la leccion (lessonData.lesson.id),
@@ -39,11 +36,7 @@ export default async function QuizPage({ params }) {
   }
 
   if (quiz.accessDenied) {
-    return (
-      <div style={{ padding: "64px 24px", textAlign: "center" }}>
-        <p>{quiz.message}</p>
-      </div>
-    );
+    return <AccessDenied message={quiz.message} href={`/cursos/${id}`} />;
   }
 
   return (

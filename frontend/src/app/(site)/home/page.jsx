@@ -17,7 +17,8 @@ export default async function Home() {
 
   return (
     <div className={styles.page}>
-      <HomeHero slides={recommendedCourses.slice(0, 2).map((course) => ({
+      {/* Sin cursos publicados el hero no tiene slides y tumbaba /home (500). */}
+      {recommendedCourses.length > 0 && <HomeHero slides={recommendedCourses.slice(0, 2).map((course) => ({
         id: course.id,
         courseId: course.id,
         title: course.title,
@@ -25,8 +26,8 @@ export default async function Home() {
         backgroundImage: course.image,
         instructorName: course.instructor?.name ?? "Equipo RevoLab",
         instructorRole: course.instructor?.role ?? "Instructor",
-        instructorImage: course.instructor?.avatarUrl || "/images/home/instructor-ariel.webp",
-      }))} />
+        instructorImage: course.instructor?.avatarUrl || "/images/profile/avatar.webp",
+      }))} />}
 
       <div className={styles.sections}>
         <CourseCarousel
@@ -56,6 +57,7 @@ export default async function Home() {
                   module="Continuar viendo"
                   progress={course.progress}
                   image={course.image}
+                  href={`/cursos/${course.id}`}
                 />
               ))}
             </div>

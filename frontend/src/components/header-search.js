@@ -13,12 +13,11 @@ export default function HeaderSearch() {
   const [results, setResults] = useState([]);
   const { wrapProps, isRendered, isVisible, handleTransitionEnd } =
     useDropdownBehavior(isOpen, setIsOpen);
+  // Con la busqueda vacia no se muestran resultados viejos.
+  const visibleResults = query.trim() ? results : [];
 
   useEffect(() => {
-    if (!query.trim()) {
-      setResults([]);
-      return;
-    }
+    if (!query.trim()) return;
 
     const timeout = setTimeout(() => {
       fetch(`/api/search?q=${encodeURIComponent(query)}`)
@@ -70,7 +69,7 @@ export default function HeaderSearch() {
               {query.trim() ? "Resultados" : "Escribe para buscar cursos"}
             </h4>
             <ul className={styles.courseList}>
-              {results.map((course) => (
+              {visibleResults.map((course) => (
                 <li key={course.id}>
                   <Link
                     href={`/cursos/${course.id}`}
@@ -97,7 +96,7 @@ export default function HeaderSearch() {
                   </Link>
                 </li>
               ))}
-              {query.trim() && results.length === 0 && (
+              {query.trim() && visibleResults.length === 0 && (
                 <li className={styles.courseItem}>Sin resultados.</li>
               )}
             </ul>

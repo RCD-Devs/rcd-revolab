@@ -1,3 +1,4 @@
+import AccessDenied from "@/components/access-denied";
 import { notFound } from "next/navigation";
 import CourseExamPage from "@/components/courses/course-exam-page";
 import { auth } from "@/auth";
@@ -19,11 +20,7 @@ export default async function ExamPage({ params }) {
   }
 
   if (exam.accessDenied) {
-    return (
-      <div style={{ padding: "64px 24px", textAlign: "center" }}>
-        <p>{exam.message}</p>
-      </div>
-    );
+    return <AccessDenied message={exam.message} href={`/cursos/${id}`} />;
   }
 
   return (

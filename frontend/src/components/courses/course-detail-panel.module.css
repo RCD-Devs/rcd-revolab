@@ -103,6 +103,24 @@
     background-color 0.2s ease;
 }
 
+.ctaButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.examCtaLocked {
+  opacity: 0.6;
+  font-size: 14px;
+  cursor: default;
+}
+
+.actionError {
+  margin: 0;
+  color: #ff6b81;
+  font-size: 14px;
+  text-align: center;
+}
+
 .examCtaButton:hover {
   background: var(--btn-dark-hover-bg);
   border-color: var(--btn-dark-hover-border);

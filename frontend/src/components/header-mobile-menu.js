@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useSession, signOut } from "next-auth/react";
 import { useDropdownTransition } from "@/hooks/use-dropdown-transition";
 import styles from "./header-mobile-menu.module.css";
@@ -14,10 +15,14 @@ const navItems = [
     label: "Explorar Cursos",
     icon: "/icons/nav-explore.svg",
     href: "/cursos",
-    active: true,
   },
-  { id: "aprendizajes", label: "Mis Aprendizajes", icon: "/icons/nav-learning.svg" },
-  { id: "certificados", label: "Certificados", icon: "/icons/nav-certificate.svg" },
+  { id: "aprendizajes", label: "Mis Aprendizajes", icon: "/icons/nav-learning.svg", href: "/perfil" },
+  {
+    id: "certificados",
+    label: "Certificados",
+    icon: "/icons/nav-certificate.svg",
+    href: "/perfil?tab=certificados",
+  },
 ];
 
 const adminNavItem = {
@@ -36,6 +41,7 @@ const instructorNavItem = {
 
 export default function HeaderMobileMenu() {
   const { data: session } = useSession();
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const { isRendered, isVisible, handleTransitionEnd } =
     useDropdownTransition(isOpen);
@@ -128,15 +134,16 @@ export default function HeaderMobileMenu() {
               <p className={styles.sectionTitle}>Navegación</p>
 
               {items.map((item) => (
-                <a
+                <Link
                   key={item.id}
-                  href={item.href || "#"}
-                  className={`${styles.item} ${item.active ? styles.itemActive : ""}`}
+                  href={item.href}
+                  className={`${styles.item} ${pathname === item.href ? styles.itemActive : ""}`}
+                  aria-current={pathname === item.href ? "page" : undefined}
                   onClick={close}
                 >
                   <Image src={item.icon} alt="" width={20} height={20} />
                   <span>{item.label}</span>
-                </a>
+                </Link>
               ))}
 
               <span className={styles.divider} aria-hidden="true" />

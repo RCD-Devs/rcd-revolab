@@ -1,4 +1,7 @@
 import * as profileRepository from '../repositories/profile-repository.js';
+import * as lessonRepository from '../repositories/lesson-repository.js';
+import * as courseRepository from '../repositories/course-repository.js';
+import { toPercent } from './enrollment.js';
 import { getStorageProvider } from '../integrations/storage/storage-provider.js';
 import { hashPassword, verifyPassword } from '../auth/password.js';
 
@@ -32,12 +35,33 @@ export async function getProfileCourses(userId, statusQuery) {
 
   const status = STATUS_BY_QUERY[statusQuery] ?? 'IN_PROGRESS';
   const enrollments = await profileRepository.findEnrollmentsByStatus(userId, status);
+  if (enrollments.length === 0) return [];
 
-  return enrollments.map((enrollment) => ({
+  const progressByCourse = await lessonRepository.findProgressByCourse(
+    userId,
+    enrollments.map((enrollment) => enrollment.courseId),
+  );
+
+  // "Continuar" lleva a la primera leccion pendiente.
+  // ponytail: 2 queries por curso en progreso; agrupar si la lista crece.
+  const nextPaths = await Promise.all(
+    enrollments.map(async (enrollment) => {
+      if (status !== 'IN_PROGRESS') return null;
+      const [paths, rows] = await Promise.all([
+        courseRepository.findLessonPaths(enrollment.courseId),
+        lessonRepository.findLessonProgressForCourse(userId, enrollment.courseId),
+      ]);
+      const done = new Set(rows.filter((row) => row.completed).map((row) => row.lessonId));
+      return (paths.find((lesson) => !done.has(lesson.id)) ?? paths[0])?.path ?? null;
+    }),
+  );
+
+  return enrollments.map((enrollment, index) => ({
     id: enrollment.course.slug,
     title: enrollment.course.title,
     image: enrollment.course.coverImageUrl,
-    progress: enrollment.progressPercent,
+    progress: toPercent(progressByCourse.get(enrollment.courseId)),
+    nextLessonPath: nextPaths[index],
   }));
 }
 

@@ -113,3 +113,32 @@
     margin-top: 20px;
   }
 }
+
+.previewBanner {
+  margin: 0;
+  padding: 10px 24px;
+  background: rgba(0, 229, 200, 0.12);
+  color: var(--color-primary);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Texto de la leccion tal como lo escribio el instructor (saltos de linea incluidos). */
+.lessonText {
+  margin-bottom: 24px;
+  white-space: pre-wrap;
+  line-height: 1.7;
+  color: var(--color-white);
+}
+
+.completedNote {
+  margin: 24px 0 0;
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.completeError {
+  margin: 8px 0 0;
+  color: #ff6b81;
+  font-size: 14px;
+}

@@ -29,15 +29,26 @@ export function deleteCourse(courseId) {
   return prisma.course.delete({ where: { id: courseId } });
 }
 
+const quizSummarySelect = {
+  id: true,
+  title: true,
+  passThreshold: true,
+  _count: { select: { questions: true } },
+};
+
 const courseDetailInclude = {
   department: { select: { label: true } },
   category: { select: { label: true } },
+  finalExam: { select: quizSummarySelect },
   modules: {
     orderBy: { order: 'asc' },
     include: {
       lessons: {
         orderBy: { order: 'asc' },
-        include: { materials: { orderBy: { createdAt: 'asc' } } },
+        include: {
+          materials: { orderBy: { createdAt: 'asc' } },
+          quiz: { select: quizSummarySelect },
+        },
       },
     },
   },
@@ -74,6 +85,10 @@ export function publishCourse(courseId) {
     where: { id: courseId },
     data: { status: 'PUBLISHED', publishedAt: new Date() },
   });
+}
+
+export function renameModule(moduleId, courseId, title) {
+  return prisma.module.updateMany({ where: { id: moduleId, courseId }, data: { title } });
 }
 
 export function countModules(courseId) {

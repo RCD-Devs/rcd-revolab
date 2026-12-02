@@ -1,4 +1,7 @@
 import * as courseRepository from '../repositories/course-repository.js';
+import * as lessonRepository from '../repositories/lesson-repository.js';
+import * as certificateRepository from '../repositories/certificate-repository.js';
+import { isPrivileged, toPercent } from './enrollment.js';
 import { sumVideoSeconds, formatCourseDuration } from '../utils/course-duration.js';
 
 const FEATURED_LIMIT = 6;
@@ -54,12 +57,44 @@ export async function getRecommendedCourses() {
   return courses.map(mapCourseSummary);
 }
 
-export async function getCourseDetail(slug) {
-  const course = await courseRepository.findCourseDetailBySlug(slug);
-  if (!course) return null;
+// Publicado (oculto incluido: se llega con el enlace) para todos; borrador
+// solo para su dueño o un admin, como vista previa.
+function canView(course, viewer) {
+  if (course.status === 'PUBLISHED') return true;
+  return Boolean(viewer) && isPrivileged({ userId: viewer.id, role: viewer.role, course });
+}
 
-  const firstLessonPath = await courseRepository.findFirstLessonPath(course.id);
+// Estado del curso para quien lo mira: inscripcion, avance, proxima leccion
+// pendiente (lo que abre "Continuar") y certificado si ya lo tiene.
+async function getViewerState(viewer, course, lessonPaths) {
+  const [enrollment, progressRows, certificate] = await Promise.all([
+    lessonRepository.findEnrollment(viewer.id, course.id),
+    lessonRepository.findLessonProgressForCourse(viewer.id, course.id),
+    certificateRepository.findCertificate(viewer.id, course.id),
+  ]);
+  const done = new Set(progressRows.filter((row) => row.completed).map((row) => row.lessonId));
+  const completed = lessonPaths.filter((lesson) => done.has(lesson.id)).length;
+  const nextLesson = lessonPaths.find((lesson) => !done.has(lesson.id)) ?? lessonPaths[0] ?? null;
+
+  return {
+    privileged: isPrivileged({ userId: viewer.id, role: viewer.role, course }),
+    enrollmentStatus: enrollment?.status ?? null,
+    isEnrolled: Boolean(enrollment) && enrollment.status !== 'DROPPED',
+    progress: toPercent({ total: lessonPaths.length, completed }),
+    allLessonsDone: lessonPaths.length > 0 && completed === lessonPaths.length,
+    nextLessonPath: nextLesson?.path ?? null,
+    certificateId: certificate?.id ?? null,
+  };
+}
+
+export async function getCourseDetail(slug, viewer = null) {
+  const course = await courseRepository.findCourseDetailBySlug(slug);
+  if (!course || !canView(course, viewer)) return null;
+
+  const lessonPaths = await courseRepository.findLessonPaths(course.id);
+  const firstLessonPath = lessonPaths[0]?.path ?? null;
   const durationText = formatCourseDuration(sumVideoSeconds(course));
+  const lessons = course.modules.flatMap((moduleItem) => moduleItem.lessons);
 
   return {
     id: course.slug,
@@ -72,7 +107,8 @@ export async function getCourseDetail(slug) {
     about: course.about ?? [],
     learningOutcomes: course.learningOutcomes ?? [],
     tools: course.tools ?? [],
-    image: course.coverImageUrl,
+    // Un borrador en vista previa puede no tener portada todavia.
+    image: course.coverImageUrl ?? '/images/home/hero-bg.png',
     level: course.level,
     duration: durationText,
     videoHoursLabel: durationText,
@@ -83,8 +119,13 @@ export async function getCourseDetail(slug) {
     instructorName: course.instructor.nombre,
     instructorImage: course.instructor.avatarUrl,
     enrollmentRequirement: course.enrollmentRequirement,
-    autoCertificate: course.autoCertificate,
     firstLessonPath,
+    lastLessonPath: lessonPaths.at(-1)?.path ?? null,
+    lessonCount: lessonPaths.length,
+    hasTranscripts: lessons.some((lesson) => lesson.transcript?.length > 0),
+    hasFinalExam: Boolean(course.finalExam),
+    isPreview: course.status !== 'PUBLISHED',
+    viewer: viewer ? await getViewerState(viewer, course, lessonPaths) : null,
   };
 }
 
@@ -98,9 +139,9 @@ function formatLessonDuration(seconds) {
 // Temario publico del curso (para la pestaña "Contenido" antes de
 // inscribirse): titulos y tipo de cada leccion, sin video_url ni contenido
 // de texto — eso sigue gateado por enrollment en getLessonPageData.
-export async function getCourseModules(slug) {
+export async function getCourseModules(slug, viewer = null) {
   const course = await courseRepository.findCourseModulesBySlug(slug);
-  if (!course) return null;
+  if (!course || !canView(course, viewer)) return null;
 
   return course.modules.map((moduleItem) => ({
     id: moduleItem.id,

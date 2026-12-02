@@ -13,6 +13,12 @@ export async function POST(_request, { params }) {
   if (!course) {
     return NextResponse.json({ error: "Curso no encontrado" }, { status: 404 });
   }
+  if (course.errors) {
+    return NextResponse.json(
+      { error: "El curso todavía no se puede publicar.", errors: course.errors },
+      { status: 400 },
+    );
+  }
 
   return NextResponse.json({ course });
 }

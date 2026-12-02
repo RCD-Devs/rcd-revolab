@@ -17,8 +17,9 @@ export default function CourseDetailHero({ course }) {
 
       <div className={styles.content}>
         <div className={styles.badges}>
-          <span className={styles.badgePrimary}>{course.category}</span>
-          <span className={styles.badgeSecondary}>Especialidad</span>
+          {course.category && <span className={styles.badgePrimary}>{course.category}</span>}
+          {course.level && <span className={styles.badgeSecondary}>{course.level}</span>}
+          {course.isPreview && <span className={styles.badgeSecondary}>Borrador · vista previa</span>}
         </div>
 
         <h1 className={styles.title}>{course.title}</h1>

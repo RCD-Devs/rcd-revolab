@@ -4,8 +4,6 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import Image from "next/image";
-import CourseModuleCta from "@/components/courses/course-module-cta";
-import ctaStyles from "@/components/courses/course-module-cta.module.css";
 import styles from "./course-detail-content.module.css";
 
 function formatCommentDate(value) {
@@ -115,18 +113,18 @@ function CourseComments({ courseId }) {
   );
 }
 
-const courseDetailTabs = ["Descripción", "Contenido", "Comentarios", "Quiz"];
+// El examen final vive en el panel lateral; los quizzes se ven como items
+// del temario en "Contenido".
+const courseDetailTabs = ["Descripción", "Contenido", "Comentarios"];
 
 const LESSON_TYPE_ICONS = {
   VIDEO: "/icons/instructor-lesson-video.svg",
-  DOCUMENT: "/icons/instructor-lesson-document.svg",
+  TEXT: "/icons/instructor-lesson-document.svg",
   QUIZ: "/icons/instructor-lesson-quiz.svg",
-  TOOLS: "/icons/instructor-lesson-tools.svg",
 };
 
 export default function CourseDetailContent({ course, modules = [] }) {
   const [activeTab, setActiveTab] = useState(courseDetailTabs[0]);
-  const hasQuiz = Boolean(course.firstLessonPath);
   const lessonCount = modules.reduce((total, moduleItem) => total + moduleItem.lessons.length, 0);
 
   return (
@@ -150,42 +148,55 @@ export default function CourseDetailContent({ course, modules = [] }) {
 
       {activeTab === "Descripción" && (
         <div className={styles.panel} role="tabpanel">
-          <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Acerca de este curso</h2>
-            {course.about.map((paragraph) => (
-              <p key={paragraph} className={styles.paragraph}>
-                {paragraph}
-              </p>
-            ))}
-          </section>
+          {/* Sin 'Acerca de' detallado, al menos la descripcion corta. */}
+          {course.about.length === 0 && course.description && (
+            <section className={styles.section}>
+              <p className={styles.paragraph}>{course.description}</p>
+            </section>
+          )}
 
-          <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Lo que aprenderás</h2>
-            <ul className={styles.outcomes}>
-              {course.learningOutcomes.map((item) => (
-                <li key={item} className={styles.outcome}>
-                  <span className={styles.checkIcon}>
-                    <Image src="/icons/check-teal.svg" alt="" width={10} height={10} />
-                  </span>
-                  <span>{item}</span>
-                </li>
+          {course.about.length > 0 && (
+            <section className={styles.section}>
+              <h2 className={styles.sectionTitle}>Acerca de este curso</h2>
+              {course.about.map((paragraph) => (
+                <p key={paragraph} className={styles.paragraph}>
+                  {paragraph}
+                </p>
               ))}
-            </ul>
-          </section>
+            </section>
+          )}
 
-          <section className={styles.section}>
-            <h2 className={styles.sectionTitle}>Herramientas que dominarás</h2>
-            <div className={styles.tools}>
-              {course.tools.map((tool) => (
-                <span key={tool.name} className={styles.tool}>
-                  <span className={styles.toolEmoji} aria-hidden="true">
-                    {tool.emoji}
+          {course.learningOutcomes.length > 0 && (
+            <section className={styles.section}>
+              <h2 className={styles.sectionTitle}>Lo que aprenderás</h2>
+              <ul className={styles.outcomes}>
+                {course.learningOutcomes.map((item) => (
+                  <li key={item} className={styles.outcome}>
+                    <span className={styles.checkIcon}>
+                      <Image src="/icons/check-teal.svg" alt="" width={10} height={10} />
+                    </span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          {course.tools.length > 0 && (
+            <section className={styles.section}>
+              <h2 className={styles.sectionTitle}>Herramientas que dominarás</h2>
+              <div className={styles.tools}>
+                {course.tools.map((tool) => (
+                  <span key={tool.name} className={styles.tool}>
+                    <span className={styles.toolEmoji} aria-hidden="true">
+                      {tool.emoji}
+                    </span>
+                    <span>{tool.name}</span>
                   </span>
-                  <span>{tool.name}</span>
-                </span>
-              ))}
-            </div>
-          </section>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       )}
 
@@ -226,20 +237,6 @@ export default function CourseDetailContent({ course, modules = [] }) {
               </div>
             </>
           )}
-        </div>
-      )}
-
-      {activeTab === "Quiz" && hasQuiz && (
-        <div className={styles.panel} role="tabpanel">
-          <CourseModuleCta
-            ariaLabel="Quiz del curso"
-            iconSrc="/icons/quiz-brain.svg"
-            iconWrapClassName={ctaStyles.iconWrapQuiz}
-            title="Quiz de Lección"
-            description="Responde el quiz de la primera lección para asegurar tu aprendizaje."
-            href={`/cursos/${course.id}/${course.firstLessonPath}/quiz`}
-            ctaLabel="Realizar quiz"
-          />
         </div>
       )}
 

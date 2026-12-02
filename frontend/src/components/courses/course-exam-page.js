@@ -105,6 +105,16 @@ export default function CourseExamPage({ examData }) {
           </button>
         )}
 
+        {phase === "question" && questionIndex > 0 && !isSubmitting && (
+          <button
+            type="button"
+            className={styles.backLink}
+            onClick={() => setQuestionIndex((current) => current - 1)}
+          >
+            ← Pregunta anterior
+          </button>
+        )}
+
         {phase === "intro" && (
           <CourseExamPanel
             variant="intro"

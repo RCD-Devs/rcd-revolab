@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import InstructorLessonEditorModal from "./instructor-lesson-editor-modal";
+import InstructorQuizEditor from "./instructor-quiz-editor";
+import modalStyles from "./instructor-lesson-editor-modal.module.css";
 import styles from "./instructor-course-editor.module.css";
 
 const instructorCourseSteps = [
@@ -25,7 +27,15 @@ const instructorVisibilityOptions = [
   { id: "HIDDEN", label: "Oculto (Solo con enlace)" },
 ];
 
-const LESSON_TYPE_LABELS = { VIDEO: "Video", DOCUMENT: "Documento", QUIZ: "Quiz", TOOLS: "Herramientas" };
+const LESSON_TYPE_LABELS = { VIDEO: "Video", TEXT: "Lectura", QUIZ: "Quiz" };
+
+// Que le falta a una leccion segun su tipo (mismas reglas que el backend al
+// publicar). null = lista.
+function lessonMissing(lesson) {
+  if (lesson.type === "QUIZ") return lesson.quiz?.questionCount ? null : "Sin preguntas";
+  if (lesson.type === "TEXT") return lesson.content?.trim() ? null : "Falta texto";
+  return lesson.videoUrl || lesson.content?.trim() ? null : "Falta video o texto";
+}
 
 function ListField({ label, hint, items, onChange, placeholder, emptyHint }) {
   const [draftValue, setDraftValue] = useState("");
@@ -440,7 +450,7 @@ function ReorderButtons({ onMoveUp, onMoveDown, isFirst, isLast, itemLabel }) {
 }
 
 function LessonRow({ lesson, onClick, onDelete, onMoveUp, onMoveDown, isFirst, isLast }) {
-  const hasContent = Boolean(lesson.content?.trim() || lesson.videoUrl);
+  const missing = lessonMissing(lesson);
 
   return (
     <div className={styles.lessonRow}>
@@ -453,7 +463,7 @@ function LessonRow({ lesson, onClick, onDelete, onMoveUp, onMoveDown, isFirst, i
       />
       <button type="button" className={styles.lessonRowMain} onClick={onClick}>
         <span className={styles.lessonTitle}>{lesson.title}</span>
-        {!hasContent && <span className={styles.lessonMissing}>Falta texto o video</span>}
+        {missing && <span className={styles.lessonMissing}>{missing}</span>}
         <span className={styles.lessonType}>{LESSON_TYPE_LABELS[lesson.type] ?? lesson.type}</span>
         <Image src="/icons/instructor-edit.svg" alt="" width={14} height={14} />
       </button>
@@ -471,6 +481,7 @@ function LessonRow({ lesson, onClick, onDelete, onMoveUp, onMoveDown, isFirst, i
 
 function ModuleCard({
   module,
+  onRenameModule,
   onAddLesson,
   onDeleteModule,
   onLessonClick,
@@ -481,6 +492,17 @@ function ModuleCard({
   isLast,
 }) {
   const [newLessonTitle, setNewLessonTitle] = useState("");
+  const [newLessonType, setNewLessonType] = useState("VIDEO");
+  const [titleDraft, setTitleDraft] = useState(module.title);
+
+  function commitTitle() {
+    const value = titleDraft.trim();
+    if (!value || value === module.title) {
+      setTitleDraft(module.title);
+      return;
+    }
+    onRenameModule(module.id, value);
+  }
 
   return (
     <article className={styles.moduleCard}>
@@ -492,7 +514,16 @@ function ModuleCard({
           isLast={isLast}
           itemLabel={`módulo "${module.title}"`}
         />
-        <span className={styles.moduleTitleInput}>{module.title}</span>
+        <input
+          className={styles.moduleTitleInput}
+          value={titleDraft}
+          aria-label="Nombre del módulo"
+          onChange={(event) => setTitleDraft(event.target.value)}
+          onBlur={commitTitle}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
         <button
           type="button"
           className={styles.moduleDelete}
@@ -529,12 +560,24 @@ function ModuleCard({
             placeholder="Título de la nueva lección"
             className={styles.input}
           />
+          <select
+            value={newLessonType}
+            onChange={(event) => setNewLessonType(event.target.value)}
+            className={styles.select}
+            aria-label="Tipo de la nueva lección"
+          >
+            {Object.entries(LESSON_TYPE_LABELS).map(([type, label]) => (
+              <option key={type} value={type}>
+                {label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className={styles.lessonAction}
             onClick={() => {
               if (!newLessonTitle.trim()) return;
-              onAddLesson(module.id, newLessonTitle.trim());
+              onAddLesson(module.id, newLessonTitle.trim(), newLessonType);
               setNewLessonTitle("");
             }}
           >
@@ -549,6 +592,9 @@ function ModuleCard({
 function StepContent({
   viewTitle,
   modules,
+  finalExam,
+  onEditExam,
+  onRenameModule,
   onAddModule,
   onAddLesson,
   onDeleteModule,
@@ -582,6 +628,7 @@ function StepContent({
           <ModuleCard
             key={module.id}
             module={module}
+            onRenameModule={onRenameModule}
             onAddLesson={onAddLesson}
             onDeleteModule={onDeleteModule}
             onLessonClick={onLessonClick}
@@ -596,6 +643,22 @@ function StepContent({
           <p className={styles.moduleEmpty}>Aún no hay módulos. Agrega el primero.</p>
         )}
       </div>
+
+      <article className={styles.moduleCard}>
+        <header className={styles.moduleHeader}>
+          <span className={styles.moduleTitleInput}>Examen final (opcional)</span>
+        </header>
+        <div className={styles.moduleBody}>
+          <p className={styles.moduleEmpty}>
+            {finalExam
+              ? `${finalExam.questionCount} preguntas · se aprueba con ${finalExam.passThreshold}%. El certificado se emite al completar todas las lecciones y aprobar este examen.`
+              : "Sin examen final: el certificado se emite al completar todas las lecciones."}
+          </p>
+          <button type="button" className={styles.lessonAction} onClick={onEditExam}>
+            {finalExam ? "Editar examen final" : "+ Crear examen final"}
+          </button>
+        </div>
+      </article>
 
       <button type="button" className={styles.continueButton} onClick={onNext}>
         Siguiente
@@ -646,19 +709,10 @@ function StepRules({ draft, onChange }) {
 
       <section className={styles.rulesSection}>
         <h3 className={styles.rulesHeading}>Certificación</h3>
-        <label className={styles.checkboxCard}>
-          <input
-            type="checkbox"
-            checked={draft.autoCertificate}
-            onChange={(event) => onChange({ autoCertificate: event.target.checked })}
-            className={styles.checkboxInput}
-          />
-          <span className={styles.checkboxControl} aria-hidden="true" />
-          <span className={styles.checkboxCopy}>
-            <span className={styles.checkboxTitle}>Otorgar Certificado Automático</span>
-            <span className={styles.checkboxHint}>Al aprobar el examen final con más del 80%</span>
-          </span>
-        </label>
+        <p className={styles.checkboxHint}>
+          Todos los cursos entregan certificado: se emite automáticamente al completar el 100% de
+          las lecciones y, si el curso tiene examen final, al aprobarlo con el puntaje configurado.
+        </p>
       </section>
     </div>
   );
@@ -676,7 +730,7 @@ const EMPTY_DRAFT = {
   tools: [],
   visibility: "PUBLIC",
   enrollmentRequirement: "NONE",
-  autoCertificate: false,
+  finalExam: null,
   modules: [],
 };
 
@@ -695,6 +749,8 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
   const [basicError, setBasicError] = useState("");
   const [contentErrors, setContentErrors] = useState([]);
   const [editingLesson, setEditingLesson] = useState(null);
+  const [isEditingExam, setIsEditingExam] = useState(false);
+  const [publishErrors, setPublishErrors] = useState([]);
 
   useEffect(() => {
     fetch("/api/departments")
@@ -761,7 +817,6 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           tools: draft.tools,
           visibility: draft.visibility,
           enrollmentRequirement: draft.enrollmentRequirement,
-          autoCertificate: draft.autoCertificate,
         }),
       });
       if (!response.ok) {
@@ -785,9 +840,12 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
     const currentId = await ensureCourseExists();
     const response = await fetch(`/api/instructor/courses/${currentId}/publish`, { method: "POST" });
     if (!response.ok) {
-      setSaveError("No se pudo publicar el curso.");
+      const data = await response.json().catch(() => ({}));
+      setSaveError(data.error ?? "No se pudo publicar el curso.");
+      setPublishErrors(data.errors ?? []);
       return;
     }
+    setPublishErrors([]);
     router.push("/instructor");
   }
 
@@ -841,18 +899,18 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
     }));
   }
 
-  async function handleAddLesson(moduleId, title) {
+  async function handleAddLesson(moduleId, title, type = "VIDEO") {
     const currentId = await ensureCourseExists();
     const response = await fetch(
       `/api/instructor/courses/${currentId}/modules/${moduleId}/lessons`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, type: "VIDEO" }),
+        body: JSON.stringify({ title, type }),
       },
     );
     const data = await response.json();
-    const newLesson = { content: null, videoUrl: null, materials: [], ...data.lesson };
+    const newLesson = { content: null, videoUrl: null, materials: [], quiz: null, ...data.lesson };
     setDraft((current) => ({
       ...current,
       modules: current.modules.map((moduleItem) =>
@@ -861,6 +919,43 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           : moduleItem,
       ),
     }));
+  }
+
+  async function handleRenameModule(moduleId, title) {
+    const currentId = await ensureCourseExists();
+    const response = await fetch(`/api/instructor/courses/${currentId}/modules/${moduleId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    });
+    if (!response.ok) {
+      setSaveError("No se pudo renombrar el módulo.");
+      return;
+    }
+    setDraft((current) => ({
+      ...current,
+      modules: current.modules.map((moduleItem) =>
+        moduleItem.id === moduleId ? { ...moduleItem, title } : moduleItem,
+      ),
+    }));
+  }
+
+  async function handleDeleteExam() {
+    if (!window.confirm("¿Eliminar el examen final?")) return;
+    const currentId = await ensureCourseExists();
+    const response = await fetch(`/api/instructor/courses/${currentId}/exam`, { method: "DELETE" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      setSaveError(data.error ?? "No se pudo eliminar el examen.");
+      return;
+    }
+    setDraft((current) => ({ ...current, finalExam: null }));
+    setIsEditingExam(false);
+  }
+
+  async function openExamEditor() {
+    await ensureCourseExists();
+    setIsEditingExam(true);
   }
 
   async function handleDeleteModule(moduleId) {
@@ -968,9 +1063,8 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
         return;
       }
       moduleItem.lessons.forEach((lesson) => {
-        if (!lesson.content?.trim() && !lesson.videoUrl) {
-          errors.push(`La lección "${lesson.title}" necesita texto o video.`);
-        }
+        const missing = lessonMissing(lesson);
+        if (missing) errors.push(`"${lesson.title}": ${missing.toLowerCase()}.`);
       });
     });
 
@@ -995,6 +1089,11 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
         </Link>
 
         <div className={styles.subheaderActions}>
+          {id && (
+            <Link href={`/cursos/${id}`} target="_blank" className={styles.saveButton}>
+              Vista previa
+            </Link>
+          )}
           <button type="button" className={styles.saveButton} onClick={handleSave} disabled={isSaving}>
             <Image src="/icons/instructor-save.svg" alt="" width={16} height={16} />
             Guardar
@@ -1005,6 +1104,14 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           </button>
         </div>
       </div>
+
+      {publishErrors.length > 0 && (
+        <ul className={styles.stepErrorList} role="alert">
+          {publishErrors.map((message) => (
+            <li key={message}>{message}</li>
+          ))}
+        </ul>
+      )}
 
       <div className={styles.editorLayout}>
         <aside className={styles.sidebar} aria-label="Pasos del curso">
@@ -1048,6 +1155,9 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
             <StepContent
               viewTitle={activeStepMeta?.viewTitle}
               modules={draft.modules}
+              finalExam={draft.finalExam}
+              onEditExam={openExamEditor}
+              onRenameModule={handleRenameModule}
               onAddModule={handleAddModule}
               onAddLesson={handleAddLesson}
               onDeleteModule={handleDeleteModule}
@@ -1068,6 +1178,29 @@ export default function InstructorCourseEditorContent({ courseId, isNew = false 
           )}
         </main>
       </div>
+
+      {isEditingExam && id && (
+        <div className={modalStyles.overlay} role="presentation">
+          <div className={modalStyles.modal} role="dialog" aria-modal="true" aria-labelledby="exam-editor-title">
+            <h3 id="exam-editor-title" className={modalStyles.title}>
+              Examen final
+            </h3>
+            <InstructorQuizEditor
+              endpoint={`/api/instructor/courses/${id}/exam`}
+              defaultTitle="Examen final"
+              onSaved={(finalExam) => setDraft((current) => ({ ...current, finalExam }))}
+            />
+            {draft.finalExam && (
+              <button type="button" className={modalStyles.cancelLink} onClick={handleDeleteExam}>
+                Eliminar examen final
+              </button>
+            )}
+            <button type="button" className={modalStyles.cancelLink} onClick={() => setIsEditingExam(false)}>
+              Cerrar
+            </button>
+          </div>
+        </div>
+      )}
 
       {editingLesson && (
         <InstructorLessonEditorModal

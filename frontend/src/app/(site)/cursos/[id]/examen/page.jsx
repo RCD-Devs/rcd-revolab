@@ -11,7 +11,7 @@ export default async function ExamPage({ params }) {
   if (!session?.user?.id) notFound();
 
   const [course, exam] = await Promise.all([
-    getCourseDetail(id),
+    getCourseDetail(id, { id: session.user.id, role: session.user.role }),
     getCourseExam(id, session.user.id, session.user.role),
   ]);
 
@@ -28,7 +28,7 @@ export default async function ExamPage({ params }) {
       examData={{
         course: { id: course.id, title: course.title },
         exam,
-        lastLessonPath: course.firstLessonPath,
+        lastLessonPath: course.lastLessonPath,
       }}
     />
   );

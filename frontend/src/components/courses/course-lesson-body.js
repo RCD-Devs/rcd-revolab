@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import LessonQuestions from "./lesson-questions";
 import styles from "./course-lesson-body.module.css";
 
-// "Comentarios" por leccion llega con el Q&A de la Fase 2; mientras tanto la
-// pestaña no se muestra (antes decia "Los comentarios llegan pronto").
-export default function CourseLessonBody({ transcript, materials = [] }) {
-  const TABS = [transcript.length > 0 && "Transcripción", "Recursos"].filter(Boolean);
+export default function CourseLessonBody({ lessonId, transcript, materials = [] }) {
+  const TABS = [transcript.length > 0 && "Transcripción", "Recursos", "Preguntas"].filter(Boolean);
   const [activeTab, setActiveTab] = useState(TABS[0]);
 
   return (
@@ -55,7 +54,9 @@ export default function CourseLessonBody({ transcript, materials = [] }) {
             </ul>
           ) : (
             <p className={styles.placeholder}>Esta lección no tiene recursos descargables.</p>
-          ))}
+          ))}
+
+        {activeTab === "Preguntas" && <LessonQuestions key={lessonId} lessonId={lessonId} />}
       </div>
     </div>
   );

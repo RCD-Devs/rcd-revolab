@@ -84,8 +84,34 @@ export default async function ProfilePage() {
             pdfUrl: `/api/certificates/${certificate.id}/pdf`,
           }))}
           careerRanks={careerRanks}
-          rankRequirements={{ nextRank: rank.next?.title ?? "", items: [] }}
-          rankBenefits={{ nextRank: rank.next?.title ?? "", items: [] }}
+          rankRequirements={{
+            nextRank: rank.next?.title ?? "máximo",
+            items: rank.next
+              ? [
+                  {
+                    id: "courses",
+                    title: `Completar ${rank.next.minCompletedCourses} cursos`,
+                    detail:
+                      rank.remainingCourses === 0
+                        ? "¡Listo! Subirás al completar tu próximo curso."
+                        : `Llevas ${rank.completedCourses}: te faltan ${rank.remainingCourses}.`,
+                    status: rank.completedCourses > 0 ? "in-progress" : "pending",
+                  },
+                ]
+              : [{ id: "max", title: "Alcanzaste el rango máximo", detail: "¡Felicitaciones!", status: "completed" }],
+          }}
+          rankBenefits={{
+            nextRank: rank.next?.title ?? "",
+            items: rank.next
+              ? [
+                  {
+                    id: "exclusive",
+                    title: "Cursos exclusivos",
+                    detail: `Podrás inscribirte en los cursos reservados para ${rank.next.title} o superior.`,
+                  },
+                ]
+              : [],
+          }}
         />
       </div>
     </div>

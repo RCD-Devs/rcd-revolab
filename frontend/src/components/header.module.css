@@ -56,6 +56,20 @@
   flex-shrink: 0;
 }
 
+.navLink {
+  color: var(--color-white);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.navLink:hover,
+.navLink:focus-visible {
+  color: var(--color-primary);
+}
+
 .iconButton {
   display: flex;
   align-items: center;

@@ -6,7 +6,7 @@ export function findCourseForComments(slug) {
 
 export function findCommentsByCourse(courseId) {
   return prisma.comment.findMany({
-    where: { courseId },
+    where: { courseId, lessonId: null, parentId: null },
     orderBy: { createdAt: 'desc' },
     include: { user: { select: { nombre: true, avatarUrl: true } } },
   });

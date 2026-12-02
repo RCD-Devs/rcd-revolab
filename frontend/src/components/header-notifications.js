@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { useDropdownBehavior } from "@/hooks/use-dropdown-behavior";
 import panelStyles from "./dropdown-panel.module.css";
@@ -10,15 +11,20 @@ import styles from "./header-notifications.module.css";
 const iconBackgrounds = {
   course: "rgba(0, 229, 200, 0.2)",
   comment: "rgba(194, 122, 255, 0.2)",
+  certificate: "rgba(255, 184, 0, 0.2)",
+  rank: "rgba(255, 184, 0, 0.2)",
+  review: "rgba(0, 229, 200, 0.2)",
 };
 
 const notificationIcons = {
   course: "/icons/notification-course.svg",
   comment: "/icons/notification-comment.svg",
 };
+const iconFor = (type) => notificationIcons[type] ?? notificationIcons.course;
 
 export default function HeaderNotifications({ className = "" }) {
   const { status } = useSession();
+  const router = useRouter();
   const [notifications, setNotifications] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
 
@@ -32,12 +38,13 @@ export default function HeaderNotifications({ className = "" }) {
 
   const newCount = notifications.filter((item) => !item.isRead).length;
   const hasNotifications = newCount > 0;
+  const hasAny = notifications.length > 0;
 
   const { wrapProps, isRendered, isVisible, handleTransitionEnd } =
     useDropdownBehavior(isOpen, setIsOpen);
 
   const togglePanel = () => {
-    if (!hasNotifications) return;
+    if (!hasAny) return;
     setIsOpen((prev) => !prev);
   };
 
@@ -49,14 +56,15 @@ export default function HeaderNotifications({ className = "" }) {
   };
 
   const handleMarkAllRead = async () => {
-    const unread = notifications.filter((item) => !item.isRead);
     setIsOpen(false);
-    await Promise.all(unread.map((item) => markRead(item.id)));
+    setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
+    await fetch("/api/notifications/read-all", { method: "POST" }).catch(() => {});
   };
 
-  const handleNotificationClick = (id) => {
+  const handleNotificationClick = (item) => {
     setIsOpen(false);
-    markRead(id);
+    if (!item.isRead) markRead(item.id);
+    if (item.link) router.push(item.link);
   };
 
   return (
@@ -65,9 +73,9 @@ export default function HeaderNotifications({ className = "" }) {
         type="button"
         className={`${styles.trigger} ${className}`}
         aria-label="Notificaciones"
-        aria-expanded={hasNotifications ? isOpen : false}
-        aria-controls={hasNotifications ? "notifications-panel" : undefined}
-        aria-haspopup={hasNotifications ? "dialog" : undefined}
+        aria-expanded={hasAny ? isOpen : false}
+        aria-controls={hasAny ? "notifications-panel" : undefined}
+        aria-haspopup={hasAny ? "dialog" : undefined}
         onClick={togglePanel}
       >
         <span className={styles.bell}>
@@ -81,7 +89,7 @@ export default function HeaderNotifications({ className = "" }) {
         </span>
       </button>
 
-      {hasNotifications && isRendered && (
+      {hasAny && isRendered && (
         <div
           id="notifications-panel"
           className={`${styles.panel} ${panelStyles.panel} ${panelStyles.panelAlignCenter} ${isVisible ? panelStyles.panelVisible : ""}`}
@@ -102,14 +110,15 @@ export default function HeaderNotifications({ className = "" }) {
                 <button
                   type="button"
                   className={styles.item}
-                  onClick={() => handleNotificationClick(item.id)}
+                  onClick={() => handleNotificationClick(item)}
+                  style={item.isRead ? { opacity: 0.6 } : undefined}
                 >
                   <span
                     className={styles.itemIcon}
-                    style={{ background: iconBackgrounds[item.type] }}
+                    style={{ background: iconBackgrounds[item.type] ?? iconBackgrounds.course }}
                   >
                     <Image
-                      src={notificationIcons[item.type]}
+                      src={iconFor(item.type)}
                       alt=""
                       width={16}
                       height={16}

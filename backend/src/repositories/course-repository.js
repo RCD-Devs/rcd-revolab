@@ -51,6 +51,29 @@ export function findNewestCourses(limit) {
   });
 }
 
+// Cursos del area primero (sin los que la persona ya toma), luego los mas
+// nuevos hasta completar `limit`.
+export async function findRecommendedCourses({ userId, departmentId, limit }) {
+  const notTaken = { enrollments: { none: { userId, status: { not: 'DROPPED' } } } };
+  const fromArea = departmentId
+    ? await prisma.course.findMany({
+        where: { ...PUBLISHED_PUBLIC, ...notTaken, departmentId },
+        select: catalogCourseSelect,
+        orderBy: { publishedAt: 'desc' },
+        take: limit,
+      })
+    : [];
+  if (fromArea.length >= limit) return fromArea;
+
+  const rest = await prisma.course.findMany({
+    where: { ...PUBLISHED_PUBLIC, ...notTaken, id: { notIn: fromArea.map((course) => course.id) } },
+    select: catalogCourseSelect,
+    orderBy: { publishedAt: 'desc' },
+    take: limit - fromArea.length,
+  });
+  return [...fromArea, ...rest];
+}
+
 export function findMostPopularCourses(limit) {
   return prisma.course.findMany({
     where: PUBLISHED_PUBLIC,
@@ -71,6 +94,7 @@ export function findCourseDetailBySlug(slug) {
       department: true,
       instructor: { select: { id: true, nombre: true, avatarUrl: true } },
       finalExam: { select: { id: true } },
+      requiredRank: { select: { title: true, order: true } },
       _count: { select: { enrollments: true } },
       modules: {
         select: { lessons: { select: { durationSeconds: true, transcript: true } } },
@@ -103,7 +127,7 @@ export function findCourseForAccessBySlug(slug) {
       slug: true,
       title: true,
       instructorId: true,
-      enrollmentRequirement: true,
+      requiredRank: { select: { order: true, title: true } },
       status: true,
       instructor: { select: { nombre: true } },
     },

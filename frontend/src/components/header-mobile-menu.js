@@ -16,6 +16,7 @@ const navItems = [
     icon: "/icons/nav-explore.svg",
     href: "/cursos",
   },
+  { id: "rutas", label: "Rutas de Aprendizaje", icon: "/icons/nav-explore.svg", href: "/rutas" },
   { id: "aprendizajes", label: "Mis Aprendizajes", icon: "/icons/nav-learning.svg", href: "/perfil" },
   {
     id: "certificados",

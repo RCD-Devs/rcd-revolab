@@ -16,7 +16,6 @@ export async function getProfile(userId) {
     avatar: user.avatarUrl,
     department: user.department?.label ?? null,
     rank: user.rank ? { key: user.rank.key, title: user.rank.title } : null,
-    careerIqNote: user.careerIqNote,
   };
 }
 
@@ -65,19 +64,31 @@ export async function getProfileCourses(userId, statusQuery) {
   }));
 }
 
+// Rango actual, el siguiente y cuanto falta: se sube por cursos completados
+// (ver ranks.js).
 export async function getProfileRank(userId) {
-  const user = await profileRepository.findUserProfile(userId);
+  const [user, ranks, completedCourses] = await Promise.all([
+    profileRepository.findUserProfile(userId),
+    profileRepository.findAllRanksOrdered(),
+    profileRepository.countCompletedCourses(userId),
+  ]);
   if (!user) return null;
 
-  const ranks = await profileRepository.findAllRanksOrdered();
   const currentIndex = user.rank ? ranks.findIndex((rank) => rank.key === user.rank.key) : -1;
-  const nextRank = currentIndex >= 0 ? ranks[currentIndex + 1] : ranks[0];
+  const nextRank = ranks[currentIndex + 1] ?? null;
+  const mapRank = (rank) => ({
+    key: rank.key,
+    title: rank.title,
+    category: rank.category,
+    minCompletedCourses: rank.minCompletedCourses,
+  });
 
   return {
-    current: user.rank ? { key: user.rank.key, title: user.rank.title, category: user.rank.category } : null,
-    next: nextRank ? { key: nextRank.key, title: nextRank.title, category: nextRank.category } : null,
-    careerIqNote: user.careerIqNote,
-    allRanks: ranks.map((rank) => ({ key: rank.key, title: rank.title, category: rank.category })),
+    current: user.rank ? mapRank(ranks[currentIndex]) : null,
+    next: nextRank ? mapRank(nextRank) : null,
+    completedCourses,
+    remainingCourses: nextRank ? Math.max(nextRank.minCompletedCourses - completedCourses, 0) : 0,
+    allRanks: ranks.map(mapRank),
   };
 }
 

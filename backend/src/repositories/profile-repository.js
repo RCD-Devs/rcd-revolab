@@ -8,9 +8,9 @@ export function findUserProfile(userId) {
       nombre: true,
       email: true,
       avatarUrl: true,
-      careerIqNote: true,
+      departmentId: true,
       department: { select: { label: true } },
-      rank: { select: { key: true, title: true, category: true, order: true } },
+      rank: { select: { id: true, key: true, title: true, category: true, order: true } },
     },
   });
 }
@@ -27,7 +27,7 @@ export function findEnrollmentsByStatus(userId, status) {
 
 export function findCertificatesByUser(userId) {
   return prisma.certificate.findMany({
-    where: { userId },
+    where: { userId, revokedAt: null },
     orderBy: { issuedAt: 'desc' },
     include: {
       course: { select: { slug: true, title: true } },
@@ -41,6 +41,14 @@ export function findAllRanksOrdered() {
 
 export function findRankByKey(key) {
   return prisma.rank.findUnique({ where: { key } });
+}
+
+export function countCompletedCourses(userId) {
+  return prisma.enrollment.count({ where: { userId, status: 'COMPLETED' } });
+}
+
+export function updateUserRank(userId, rankId) {
+  return prisma.user.update({ where: { id: userId }, data: { rankId } });
 }
 
 export function updateUserProfile(userId, data) {

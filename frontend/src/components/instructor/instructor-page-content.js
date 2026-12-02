@@ -26,6 +26,13 @@ function getStatusConfig(status) {
       className: "published",
     };
   }
+  if (status === "ARCHIVED") {
+    return {
+      label: "ARCHIVADO",
+      icon: "/icons/instructor-status-review.svg",
+      className: "review",
+    };
+  }
   if (status === "DRAFT") {
     return {
       label: "BORRADOR",
@@ -180,9 +187,9 @@ export default function InstructorPageContent() {
             <p className={styles.learningPathsDescription}>
               {instructorPageMeta.learningPathsDescription}
             </p>
-            <button type="button" className={styles.learningPathsButton}>
+            <Link href="/instructor/rutas" className={styles.learningPathsButton}>
               {instructorPageMeta.learningPathsButton}
-            </button>
+            </Link>
           </aside>
         </div>
       </div>

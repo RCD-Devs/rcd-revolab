@@ -5,8 +5,12 @@ import Image from "next/image";
 import Link from "next/link";
 import AdminCreateUserModal from "./admin-create-user-modal";
 import AdminResetPasswordModal from "./admin-reset-password-modal";
-import AdminRoleCell from "./admin-role-cell";
+import AdminRoleCell, { ROLE_LABELS } from "./admin-role-cell";
 import AdminUserActionsMenu from "./admin-user-actions-menu";
+import AdminCoursesSection from "./admin-courses-section";
+import AdminCatalogSection from "./admin-catalog-section";
+import AdminCertificatesSection from "./admin-certificates-section";
+import ui from "@/components/ui/panel.module.css";
 import styles from "./admin-page.module.css";
 
 const adminPageMeta = {
@@ -48,6 +52,7 @@ export default function AdminPageContent() {
   const [stats, setStats] = useState(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [resetPasswordResult, setResetPasswordResult] = useState(null);
+  const [actionError, setActionError] = useState("");
 
   function loadUsers() {
     fetch("/api/admin/users")
@@ -109,7 +114,7 @@ export default function AdminPageContent() {
     });
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
-      alert(data.error ?? "No se pudo cambiar el rol");
+      setActionError(data.error ?? "No se pudo cambiar el rol");
     }
     loadUsers();
   }
@@ -132,7 +137,7 @@ export default function AdminPageContent() {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      alert(data.error ?? "No se pudo actualizar el estado del usuario");
+      setActionError(data.error ?? "No se pudo actualizar el estado del usuario");
       return;
     }
     loadUsers();
@@ -145,7 +150,7 @@ export default function AdminPageContent() {
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      alert(data.error ?? "No se pudo restablecer la contraseña");
+      setActionError(data.error ?? "No se pudo restablecer la contraseña");
       return;
     }
     setResetPasswordResult({ name: user.name, temporaryPassword: data.temporaryPassword });
@@ -156,28 +161,10 @@ export default function AdminPageContent() {
     const response = await fetch(`/api/admin/users/${user.id}`, { method: "DELETE" });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      alert(data.error ?? "No se pudo eliminar el usuario");
+      setActionError(data.error ?? "No se pudo eliminar el usuario");
       return;
     }
     loadUsers();
-  }
-
-  async function handleTogglePublish(course) {
-    const action = course.status === "PUBLISHED" ? "unpublish" : "publish";
-    if (action === "unpublish" && !window.confirm(`¿Despublicar "${course.title}"? Dejará de estar disponible para los alumnos.`)) return;
-    await fetch(`/api/instructor/courses/${course.id}/${action}`, { method: "POST" });
-    loadCourses();
-  }
-
-  async function handleDeleteCourse(course) {
-    if (!window.confirm(`¿Eliminar "${course.title}"? No se puede deshacer.`)) return;
-    const response = await fetch(`/api/instructor/courses/${course.id}`, { method: "DELETE" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      alert(data.error ?? "No se pudo eliminar el curso");
-      return;
-    }
-    loadCourses();
   }
 
   return (
@@ -193,6 +180,14 @@ export default function AdminPageContent() {
       </div>
 
       <div className={styles.container}>
+        {actionError && (
+          <p className={ui.error} role="alert" style={{ marginBottom: 16 }}>
+            {actionError}{" "}
+            <button type="button" className={ui.linkButton} onClick={() => setActionError("")}>
+              Cerrar
+            </button>
+          </p>
+        )}
         <section className={styles.stats} aria-label="Métricas de la plataforma">
           {adminStats.map((stat) => (
             <article key={stat.id} className={styles.statCard}>
@@ -323,7 +318,7 @@ export default function AdminPageContent() {
                       <p className={styles.userName}>{user.name}</p>
                       <p className={styles.mobileUserArea}>{user.area ?? "—"}</p>
                       <p className={styles.userRank}>
-                        {user.role} · {user.rank ?? "—"}
+                        {ROLE_LABELS[user.role] ?? user.role} · {user.rank ?? "—"}
                       </p>
                     </div>
                   </div>
@@ -356,77 +351,9 @@ export default function AdminPageContent() {
           </div>
         </section>
 
-        <section
-          className={`${styles.usersPanel} ${styles.coursesSection}`}
-          aria-labelledby="admin-courses-title"
-        >
-          <div className={styles.usersPanelHeader}>
-            <h2 id="admin-courses-title" className={styles.usersPanelTitle}>
-              Todos los Cursos
-            </h2>
-          </div>
-
-          <div className={styles.desktopTableWrap}>
-            <table className={styles.usersTable}>
-              <thead>
-                <tr>
-                  <th scope="col">Curso</th>
-                  <th scope="col">Instructor</th>
-                  <th scope="col">Estado</th>
-                  <th scope="col">Estudiantes</th>
-                  <th scope="col">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {courses.map((course) => (
-                  <tr key={course.id}>
-                    <td>{course.title}</td>
-                    <td>{course.instructorName}</td>
-                    <td>
-                      <span
-                        className={`${styles.statusBadge} ${
-                          styles[`statusBadge_${course.status}`] ?? ""
-                        }`}
-                      >
-                        {course.status}
-                      </span>
-                    </td>
-                    <td>{course.students}</td>
-                    <td>
-                      <div className={styles.courseActions}>
-                        <Link href={`/instructor/cursos/${course.id}/editar`} className={styles.actionLink}>
-                          Editar
-                        </Link>
-                        <Link
-                          href={`/instructor/cursos/${course.id}/estudiantes`}
-                          className={styles.actionLink}
-                        >
-                          Estudiantes
-                        </Link>
-                        <button
-                          type="button"
-                          className={styles.actionButton}
-                          onClick={() => handleTogglePublish(course)}
-                        >
-                          {course.status === "PUBLISHED" ? "Despublicar" : "Publicar"}
-                        </button>
-                        <button
-                          type="button"
-                          className={`${styles.actionButton} ${styles.actionButtonDanger}`}
-                          onClick={() => handleDeleteCourse(course)}
-                        >
-                          Eliminar
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {courses.length === 0 && <p className={styles.emptyState}>No hay cursos todavía.</p>}
-          </div>
-        </section>
+        <AdminCoursesSection courses={courses} onChanged={loadCourses} />
+        <AdminCertificatesSection />
+        <AdminCatalogSection />
       </div>
 
       {showCreateModal && (

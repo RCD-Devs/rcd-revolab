@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import SiteLogo from "@/components/site-logo";
 import HeaderSearch from "@/components/header-search";
 import HeaderCoursesMenu from "@/components/header-courses-menu";
@@ -50,6 +51,9 @@ export default function Header() {
           <div className={styles.desktopActions}>
             <nav className={styles.nav} aria-label="Navegación principal">
               <HeaderCoursesMenu />
+              <Link href="/rutas" className={styles.navLink}>
+                Rutas
+              </Link>
             </nav>
 
             <HeaderNotifications className={styles.iconButton} />

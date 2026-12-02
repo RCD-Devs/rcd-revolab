@@ -3,7 +3,8 @@
 import { useState } from "react";
 import styles from "./admin-page.module.css";
 
-const ROLES = ["STUDENT", "INSTRUCTOR", "ADMIN"];
+export const ROLE_LABELS = { STUDENT: "Estudiante", INSTRUCTOR: "Instructor", ADMIN: "Administrador" };
+const ROLES = Object.keys(ROLE_LABELS);
 
 // El cambio de rol no se aplica al vuelo (es sensible: puede otorgar
 // acceso de administrador) — queda en borrador local hasta que se
@@ -17,11 +18,12 @@ export default function AdminRoleCell({ user, onSave }) {
       <select
         className={styles.tableSelect}
         value={draftRole}
+        aria-label={`Rol de ${user.name}`}
         onChange={(event) => setDraftRole(event.target.value)}
       >
         {ROLES.map((role) => (
           <option key={role} value={role}>
-            {role}
+            {ROLE_LABELS[role]}
           </option>
         ))}
       </select>

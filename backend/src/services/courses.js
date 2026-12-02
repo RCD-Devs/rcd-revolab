@@ -1,7 +1,10 @@
 import * as courseRepository from '../repositories/course-repository.js';
 import * as lessonRepository from '../repositories/lesson-repository.js';
 import * as certificateRepository from '../repositories/certificate-repository.js';
+import * as profileRepository from '../repositories/profile-repository.js';
+import * as ratingRepository from '../repositories/rating-repository.js';
 import { isPrivileged, toPercent } from './enrollment.js';
+import { getRatingSummary, getCourseReviews } from './ratings.js';
 import { sumVideoSeconds, formatCourseDuration } from '../utils/course-duration.js';
 
 const FEATURED_LIMIT = 6;
@@ -52,16 +55,32 @@ export async function searchCourses(query) {
   return courses.map(mapCourseSummary);
 }
 
-export async function getRecommendedCourses() {
-  const courses = await courseRepository.findNewestCourses(RECOMMENDED_LIMIT);
+// "Recomendado para ti": primero cursos del area de la persona que aun no
+// toma, y se completa con los mas nuevos. Sin sesion: los mas nuevos.
+export async function getRecommendedCourses(userId = null) {
+  if (!userId) {
+    const courses = await courseRepository.findNewestCourses(RECOMMENDED_LIMIT);
+    return courses.map(mapCourseSummary);
+  }
+  const profile = await profileRepository.findUserProfile(userId);
+  const courses = await courseRepository.findRecommendedCourses({
+    userId,
+    departmentId: profile?.departmentId ?? null,
+    limit: RECOMMENDED_LIMIT,
+  });
   return courses.map(mapCourseSummary);
 }
 
-// Publicado (oculto incluido: se llega con el enlace) para todos; borrador
-// solo para su dueño o un admin, como vista previa.
-function canView(course, viewer) {
+// Publicado (oculto incluido: se llega con el enlace) para todos; archivado
+// solo para quien ya estaba inscrito; borrador o en revision solo para su
+// dueño o un admin, como vista previa.
+async function canView(course, viewer) {
   if (course.status === 'PUBLISHED') return true;
-  return Boolean(viewer) && isPrivileged({ userId: viewer.id, role: viewer.role, course });
+  if (!viewer) return false;
+  if (isPrivileged({ userId: viewer.id, role: viewer.role, course })) return true;
+  if (course.status !== 'ARCHIVED') return false;
+  const enrollment = await lessonRepository.findEnrollment(viewer.id, course.id);
+  return Boolean(enrollment) && enrollment.status !== 'DROPPED';
 }
 
 // Estado del curso para quien lo mira: inscripcion, avance, proxima leccion
@@ -83,15 +102,20 @@ async function getViewerState(viewer, course, lessonPaths) {
     progress: toPercent({ total: lessonPaths.length, completed }),
     allLessonsDone: lessonPaths.length > 0 && completed === lessonPaths.length,
     nextLessonPath: nextLesson?.path ?? null,
-    certificateId: certificate?.id ?? null,
+    certificateId: certificate && !certificate.revokedAt ? certificate.id : null,
   };
 }
 
 export async function getCourseDetail(slug, viewer = null) {
   const course = await courseRepository.findCourseDetailBySlug(slug);
-  if (!course || !canView(course, viewer)) return null;
+  if (!course || !(await canView(course, viewer))) return null;
 
-  const lessonPaths = await courseRepository.findLessonPaths(course.id);
+  const [lessonPaths, rating, reviews, myRating] = await Promise.all([
+    courseRepository.findLessonPaths(course.id),
+    getRatingSummary(course.id),
+    getCourseReviews(course.id),
+    viewer ? ratingRepository.findUserRating(viewer.id, course.id) : null,
+  ]);
   const firstLessonPath = lessonPaths[0]?.path ?? null;
   const durationText = formatCourseDuration(sumVideoSeconds(course));
   const lessons = course.modules.flatMap((moduleItem) => moduleItem.lessons);
@@ -118,13 +142,17 @@ export async function getCourseDetail(slug, viewer = null) {
     students: course._count.enrollments,
     instructorName: course.instructor.nombre,
     instructorImage: course.instructor.avatarUrl,
-    enrollmentRequirement: course.enrollmentRequirement,
+    status: course.status,
+    requiredRank: course.requiredRank?.title ?? null,
+    rating,
+    reviews,
+    myRating: myRating ? { stars: myRating.stars, comment: myRating.comment } : null,
     firstLessonPath,
     lastLessonPath: lessonPaths.at(-1)?.path ?? null,
     lessonCount: lessonPaths.length,
     hasTranscripts: lessons.some((lesson) => lesson.transcript?.length > 0),
     hasFinalExam: Boolean(course.finalExam),
-    isPreview: course.status !== 'PUBLISHED',
+    isPreview: course.status === 'DRAFT' || course.status === 'REVIEW',
     viewer: viewer ? await getViewerState(viewer, course, lessonPaths) : null,
   };
 }
@@ -141,7 +169,7 @@ function formatLessonDuration(seconds) {
 // de texto — eso sigue gateado por enrollment en getLessonPageData.
 export async function getCourseModules(slug, viewer = null) {
   const course = await courseRepository.findCourseModulesBySlug(slug);
-  if (!course || !canView(course, viewer)) return null;
+  if (!course || !(await canView(course, viewer))) return null;
 
   return course.modules.map((moduleItem) => ({
     id: moduleItem.id,

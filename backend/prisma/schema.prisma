@@ -17,20 +17,20 @@ enum Role {
   STUDENT
 }
 
+/// DRAFT: lo edita el instructor. REVIEW: enviado, espera a un admin.
+/// PUBLISHED: en el catalogo. ARCHIVED: fuera del catalogo; quienes ya
+/// estaban inscritos conservan el acceso y sus certificados.
 enum CourseStatus {
   DRAFT
   REVIEW
   PUBLISHED
+  ARCHIVED
 }
 
+/// HIDDEN: publicado pero fuera del catalogo y la busqueda; se entra con el enlace.
 enum CourseVisibility {
   PUBLIC
   HIDDEN
-}
-
-enum EnrollmentRequirement {
-  NONE
-  RANK_SPECIALIST
 }
 
 /// VIDEO: video (+ texto opcional). TEXT: solo texto. QUIZ: la leccion es un
@@ -100,38 +100,46 @@ model User {
   certificates   Certificate[]
   notifications  Notification[]
   comments       Comment[]
+  ratings        CourseRating[]
+  learningPaths  LearningPath[]
 }
 
 model Course {
-  id                    String                @id @default(uuid())
-  slug                  String                @unique
-  title                 String
-  description           String
-  about                 String[]
-  learningOutcomes      String[]
-  tools                 Json? // [{ emoji, name }]
-  coverImageUrl         String?
-  level                 String? // "Fundamentos" | "Nivel Intermedio" | "Nivel Avanzado"
-  durationLabel         String?
-  videoHoursLabel       String?
-  status                CourseStatus          @default(DRAFT)
-  visibility            CourseVisibility      @default(PUBLIC)
-  enrollmentRequirement EnrollmentRequirement @default(NONE)
-  categoryId            String?
-  category              Category?             @relation(fields: [categoryId], references: [id])
-  departmentId          String?
-  department            Department?           @relation(fields: [departmentId], references: [id])
-  instructorId          String
-  instructor            User                  @relation("InstructorCourses", fields: [instructorId], references: [id])
-  createdAt             DateTime              @default(now())
-  updatedAt             DateTime              @updatedAt
-  publishedAt           DateTime?
+  id               String           @id @default(uuid())
+  slug             String           @unique
+  title            String
+  description      String
+  about            String[]
+  learningOutcomes String[]
+  tools            Json? // [{ emoji, name }]
+  coverImageUrl    String?
+  level            String? // "Fundamentos" | "Nivel Intermedio" | "Nivel Avanzado"
+  durationLabel    String?
+  videoHoursLabel  String?
+  status           CourseStatus     @default(DRAFT)
+  visibility       CourseVisibility @default(PUBLIC)
+  /// Motivo del ultimo rechazo en revision (se limpia al aprobar o reenviar).
+  reviewNote       String?
+  /// Curso exclusivo: solo se inscribe quien tenga este rango o uno superior.
+  requiredRankId   String?
+  requiredRank     Rank?            @relation(fields: [requiredRankId], references: [id], onDelete: SetNull)
+  categoryId       String?
+  category         Category?        @relation(fields: [categoryId], references: [id])
+  departmentId     String?
+  department       Department?      @relation(fields: [departmentId], references: [id])
+  instructorId     String
+  instructor       User             @relation("InstructorCourses", fields: [instructorId], references: [id])
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  publishedAt      DateTime?
 
   modules      Module[]
   enrollments  Enrollment[]
   certificates Certificate[]
   comments     Comment[]
-  finalExam    Quiz?         @relation("CourseFinalExam")
+  finalExam    Quiz?                @relation("CourseFinalExam")
+  ratings      CourseRating[]
+  pathCourses  LearningPathCourse[]
 }
 
 model Module {
@@ -168,6 +176,7 @@ model Lesson {
   quiz      Quiz?            @relation("LessonQuiz")
   progress  LessonProgress[]
   materials LessonMaterial[]
+  questions Comment[]
 
   @@unique([moduleId, slug])
 }
@@ -231,14 +240,14 @@ model QuizAttempt {
 }
 
 model Enrollment {
-  id              String           @id @default(uuid())
-  userId          String
-  user            User             @relation(fields: [userId], references: [id])
-  courseId        String
-  course          Course           @relation(fields: [courseId], references: [id])
-  status          EnrollmentStatus @default(IN_PROGRESS)
-  enrolledAt      DateTime         @default(now())
-  completedAt     DateTime?
+  id          String           @id @default(uuid())
+  userId      String
+  user        User             @relation(fields: [userId], references: [id])
+  courseId    String
+  course      Course           @relation(fields: [courseId], references: [id])
+  status      EnrollmentStatus @default(IN_PROGRESS)
+  enrolledAt  DateTime         @default(now())
+  completedAt DateTime?
 
   @@unique([userId, courseId])
 }
@@ -257,48 +266,107 @@ model LessonProgress {
 }
 
 model Certificate {
-  id              String   @id @default(uuid())
+  id              String    @id @default(uuid())
   userId          String
-  user            User     @relation(fields: [userId], references: [id])
+  user            User      @relation(fields: [userId], references: [id])
   courseId        String
-  course          Course   @relation(fields: [courseId], references: [id])
+  course          Course    @relation(fields: [courseId], references: [id])
   /// Legado: el PDF ahora se genera al descargar. Solo lo tienen los
   /// certificados emitidos antes de ese cambio (sus objetos en R2 se pueden
   /// borrar y luego eliminar esta columna).
   pdfKey          String?
   linkedinMessage String
-  issuedAt        DateTime @default(now())
+  issuedAt        DateTime  @default(now())
+  /// Revocado por un admin: deja de descargarse y la verificacion publica
+  /// lo muestra como no valido. No se vuelve a emitir solo.
+  revokedAt       DateTime?
+  revokedReason   String?
 
   @@unique([userId, courseId])
 }
 
+/// Rango de carrera. Se sube automaticamente al completar
+/// `minCompletedCourses` cursos (nunca se baja).
 model Rank {
-  id       String @id @default(uuid())
-  key      String @unique // "cadete", "tripulante", ...
-  title    String
-  category String // EXPLORACIÓN | EXPANSIÓN | TRASCENDENCIA
-  order    Int
-  users    User[]
+  id                  String   @id @default(uuid())
+  key                 String   @unique // "cadete", "tripulante", ...
+  title               String
+  category            String // EXPLORACIÓN | EXPANSIÓN | TRASCENDENCIA
+  order               Int
+  minCompletedCourses Int      @default(0)
+  users               User[]
+  exclusiveCourses    Course[]
 }
 
+/// Siempre de una persona: los avisos para todos se copian a cada usuario
+/// (asi "leida" es por persona).
 model Notification {
   id          String   @id @default(uuid())
-  userId      String? // null = broadcast a todos
-  user        User?    @relation(fields: [userId], references: [id])
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title       String
   description String
-  type        String // "course" | "comment" | ...
+  type        String // "course" | "comment" | "certificate" | "rank" | "review"
+  link        String?
   isRead      Boolean  @default(false)
   createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
-// Placeholder de Fase 2 (post-MVP), incluido solo para no romper el modelo después
+/// Comentario del curso (lessonId null) o pregunta de una leccion (Q&A).
+/// Las respuestas apuntan a su pregunta con parentId (un solo nivel).
 model Comment {
-  id        String   @id @default(uuid())
+  id        String    @id @default(uuid())
   courseId  String
-  course    Course   @relation(fields: [courseId], references: [id])
+  course    Course    @relation(fields: [courseId], references: [id])
+  lessonId  String?
+  lesson    Lesson?   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[] @relation("CommentReplies")
   userId    String
-  user      User     @relation(fields: [userId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
   body      String
+  createdAt DateTime  @default(now())
+
+  @@index([lessonId])
+}
+
+/// Valoracion 1-5 de un curso por un alumno inscrito (una por persona).
+model CourseRating {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courseId  String
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  stars     Int
+  comment   String?
   createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, courseId])
+}
+
+/// Ruta de aprendizaje: secuencia ordenada de cursos publicados.
+model LearningPath {
+  id          String               @id @default(uuid())
+  slug        String               @unique
+  title       String
+  description String?
+  isPublished Boolean              @default(false)
+  createdById String?
+  createdBy   User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  courses     LearningPathCourse[]
+}
+
+model LearningPathCourse {
+  pathId   String
+  path     LearningPath @relation(fields: [pathId], references: [id], onDelete: Cascade)
+  courseId String
+  course   Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  order    Int
+
+  @@id([pathId, courseId])
 }
